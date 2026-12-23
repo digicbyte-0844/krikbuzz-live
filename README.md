@@ -27,11 +27,11 @@ A real-time cricket match centre that a fan keeps open through a match: the live
 | M7 | Responsive mobile UI; loading, empty and error states; keyboard + screen reader basics | ✅ | `web/src/` |
 | G1 | WebSocket hub across 2 instances with Redis pub/sub | ✅ | `realtime/bus.js`, `docker-compose.yml` |
 | G2 | AI innings summary with 3 highlights when an innings ends | ✅ | `ai/summary.js` |
-| Bonus | Push notifications for wickets (Web Push / VAPID) | ✅ (needs VAPID keys) | `push/webpush.js`, `web/public/sw.js` |
+| Bonus | Push notifications for wickets (Web Push / VAPID) | ✅ (on in the live demo; needs VAPID keys) | `push/webpush.js`, `web/public/sw.js` |
 | Bonus | PWA that works offline for the scorecard | ✅ | `web/public/sw.js`, `useMatch.js` snapshot |
 | Bonus | Voice "Ask the match" (speech in, optional speech out) | ✅ (Chrome/Edge/Safari) | `web/src/components/Ask.jsx` |
 
-Engineering: 43 automated tests (unit + contract + realtime), a 50-client WebSocket load-test script, GitHub Actions CI, Dockerfile, a 2-instance compose file.
+Engineering: 45 automated tests (unit + contract + realtime), a 50-client WebSocket load-test script, GitHub Actions CI, Dockerfile, a 2-instance compose file.
 
 ---
 
@@ -137,7 +137,7 @@ npx wscat -c "ws://localhost:8080/ws?matchId=demo&since=0"
 ## Tests
 
 ```bash
-npm test            # 43 tests: unit, API contract, realtime (in-memory Postgres, ~5 s)
+npm test            # 45 tests: unit, API contract, realtime (in-memory Postgres, ~5 s)
 npm run loadtest    # 50 WebSocket clients against localhost:8080 for 30 s
 node server/scripts/ws-load-test.js https://129-203-85-164.sslip.io 50 30   # against the deployed app
 ```
@@ -147,6 +147,7 @@ node server/scripts/ws-load-test.js https://129-203-85-164.sslip.io 50 30   # ag
 | `cricket.test.js` | Buckets, 10/3/0 points, legal-ball overs, run rate, over locking, wides vs no-balls in the scorecard |
 | `engine.test.js` | 6 legal balls per over, running score equals rebuilt scorecard, innings/game endings, bowler rotation |
 | `ai.test.js` | Grounding rejects invented numbers, moderation (leetspeak, Hindi abuse, threats), grounded rule answers, commentary fallback, G2 summary |
+| `push.test.js` | Wicket alerts accept real browser push services only |
 | `api.test.js` | Every contract endpoint, 401 vs 403, concurrent duplicate predictions (exactly one 201), lock at over start, scoring + leaderboard, chat 422/429, Ask grounding and refusals, WebSocket replay during live play, **50 clients < 1 s** |
 
 ---
@@ -227,6 +228,7 @@ krikbuzz-live/
 |---|---|---|---|
 | 21 Dec | Claude Code (Claude Opus 5.5) | Initial scaffold of the server, simulator, realtime hub, AI layer, React UI, tests and docs from my problem statement | Ran all 42 tests, ran the app locally, tested sign-in, prediction scoring, chat moderation and Ask in the browser |
 | 23 Dec | Claude Code (Claude Opus 5.6) | Oracle server deployment (`docker-compose.prod.yml`, `deploy/`), rate-limit and innings-mapping fixes | Ran the two-server stack in Docker: 50-client load test, 29 contract checks, restart and backup restore |
+| 23 Dec | Claude Code (Claude Opus 5.6) | Restricted push subscriptions to browser push services (SSRF), added a rate limit and timeout | 2 new tests; subscribed in Edge on the live site and received a real wicket alert |
 | _next_ | | | |
 
 Runtime AI inside the product:

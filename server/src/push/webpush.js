@@ -6,6 +6,27 @@
 import webpush from 'web-push';
 import { log } from '../logger.js';
 
+// The server POSTs to whatever endpoint is stored, so only real browser push
+// services are accepted. Anything else would let a visitor aim our server at
+// an address of their choice (SSRF).
+const PUSH_HOSTS = [
+  'fcm.googleapis.com', // Chrome, Edge on Android, Samsung Internet
+  '.push.services.mozilla.com', // Firefox
+  '.notify.windows.com', // Edge on Windows
+  '.push.apple.com', // Safari
+];
+
+export function isPushEndpoint(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' || url.port || url.username || url.password) return false;
+  return PUSH_HOSTS.some((h) => (h.startsWith('.') ? url.hostname.endsWith(h) : url.hostname === h));
+}
+
 export function createPush({ config, db }) {
   const { publicKey, privateKey, subject } = config.vapid;
   const enabled = Boolean(publicKey && privateKey);
@@ -41,7 +62,7 @@ export function createPush({ config, db }) {
       await Promise.allSettled(
         rows.map(async (row) => {
           try {
-            await webpush.sendNotification(row.subscription, payload, { TTL: 60 });
+            await webpush.sendNotification(row.subscription, payload, { TTL: 60, timeout: 5000 });
           } catch (err) {
             if (err.statusCode === 404 || err.statusCode === 410) await this.unsubscribe(row.endpoint);
             else log.warn('push failed', { status: err.statusCode });

@@ -246,6 +246,7 @@ What does **not** break: the simulator (one write per 2.5 s), ball fan-out bandw
 - **JWT:** HS256, with the algorithm pinned and the issuer checked. The secret is required in production (boot fails without it).
 - **Roles:** enforced on the server (`requireRole('admin')`). Signup ignores any `role` field. 401 and 403 are kept distinct.
 - **Input:** every body is validated with zod. JSON bodies are capped at 16 KB and WebSocket client messages at 4 KB.
+- **Push endpoints:** the server sends a request to every stored push endpoint, so only the browsers' own push services are accepted (HTTPS, known hosts). Otherwise a visitor could aim the server at any address (SSRF).
 - **Rate limits:** auth (120 per minute per IP, so a load test can sign up many fans from one machine) plus login (10 per minute per email, against password guessing), chat (5 per 10 s per user), Ask (30 per minute per user or IP).
 - **Headers:** helmet sets security headers, including a CSP.
 - **Secrets:** none in the repo. All configuration comes from the environment (`.env.example` documents it).
