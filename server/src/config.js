@@ -62,6 +62,7 @@ export function loadConfig(overrides = {}) {
         ...llmRoutes(env.LLM_API_KEY, env.LLM_BASE_URL || GROQ_URL, env.LLM_MODEL || 'openai/gpt-oss-20b,openai/gpt-oss-120b'),
         ...llmRoutes(env.LLM_FALLBACK_API_KEY, env.LLM_FALLBACK_BASE_URL || GEMINI_URL, env.LLM_FALLBACK_MODEL || 'gemini-flash-lite-latest'),
       ],
+      writerModel: env.LLM_WRITER_MODEL || 'openai/gpt-oss-120b',
       timeoutMs: int(env.LLM_TIMEOUT_MS, 4000),
       dailyCalls: Math.max(20, int(env.LLM_DAILY_CALLS, 200)),
     },

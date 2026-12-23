@@ -8,26 +8,37 @@
  *
  * Where the line comes from, best first:
  * 1. Wickets, while fans are watching: a fresh line from the model, which sees
- *    ONLY this ball's data. checkGrounded() discards a line with an unknown
- *    number. Limited by a daily cap (see llm.js).
+ *    only who is out, to whom and how. It gets no numbers; the server adds the
+ *    score. isSafeLine() discards a line that claims anything more, such as a
+ *    catcher or a shot. Limited by a daily cap (see llm.js).
  * 2. Every other ball: an AI-written line from the bank, with the names filled
  *    in from the ball (see lineBank.js).
  * 3. A template, when there is no AI line.
  * - If the queue backs up (slow or rate-limited LLM), older balls get an
  *   instant template line so commentary never falls behind the play.
  */
-import { ballLabel } from '../../../shared/cricket.js';
 import { checkGrounded } from './grounding.js';
+import { endSentence, isSafeLine, kindOf } from './lineBank.js';
 import { log } from '../logger.js';
 
 const MAX_BACKLOG = 2;
 
-const SYSTEM_PROMPT = `You are a lively T20 cricket commentator.
-Write ONE line of commentary (max 22 words) for the single delivery described in the JSON.
+const SYSTEM_PROMPT = `You are a lively TV commentator on a T20 cricket match. A wicket has just fallen.
+Write ONE natural sentence, or two very short ones, 6 to 18 words, about it.
 Rules:
-- Use only the facts in the JSON. Do not invent fielders, shot details you cannot infer, or any other numbers.
-- Every number you write must appear in the JSON.
+- Name the batter and say how they got out (bowled, caught, lbw, run out or stumped). Use only what the JSON says. No numbers and no score: the app adds the score.
+- Never add how it happened: no shots, direction, edges, fielders or fielding positions.
+- Sound like live TV and vary the opening. For example: "Up goes the finger! Kumar traps Singh lbw." or "In the air, and taken! Singh is caught and Kumar has his man."
 - No hashtags, no emojis, no quotation marks.`;
+
+/** What the model is told about each way of getting out, so it does not guess. */
+const HOW_OUT = {
+  bowled: 'bowled: the ball hit the stumps',
+  caught: 'caught. The bowler gets the wicket. Nobody knows who took the catch, so never write "caught by"',
+  lbw: 'lbw: the umpire gave the batter out. The ball did not hit the stumps',
+  'run out': 'run out. This is not the bowler\'s wicket, so do not mention the bowler',
+  stumped: 'stumped. The bowler gets the wicket. The wicketkeeper did it, so never write that the bowler stumps anyone',
+};
 
 const pickBy = (seq, list) => list[seq % list.length];
 
@@ -65,29 +76,42 @@ export function templateCommentary(ball) {
   }
 }
 
-/** The ONLY data the model sees for a ball. */
-function ballFacts(ball) {
+/** The ONLY data the model sees: no numbers, so it has none to get wrong. */
+function wicketFacts(ball) {
   return {
-    delivery: ballLabel(ball),
-    batter: ball.batter,
-    bowler: ball.bowler,
+    batterOut: ball.dismissed || ball.batter,
+    bowler: ball.wicketKind === 'run out' ? undefined : ball.bowler,
     battingTeam: ball.battingTeam,
-    runsOffBat: ball.batRuns,
-    extraType: ball.extraType,
-    extraRuns: ball.extras,
-    wicket: ball.isWicket ? { kind: ball.wicketKind, batterOut: ball.dismissed } : null,
-    scoreAfterBall: `${ball.score.runs}/${ball.score.wickets}`,
-    oversAfterBall: ball.score.overs,
-    target: ball.target,
+    howOut: HOW_OUT[ball.wicketKind] ?? ball.wicketKind,
   };
 }
 
+/** Swap names for placeholders, so a live line passes the same check as a reusable one. */
+function withPlaceholders(line, ball) {
+  let text = line;
+  for (const [name, slot] of [
+    [ball.dismissed || ball.batter, '{batter}'],
+    [ball.bowler, '{bowler}'],
+  ]) {
+    text = text.replaceAll(name, slot).replaceAll(name.split(' ').at(-1), slot);
+  }
+  return text;
+}
+
+/** A fresh AI line for a wicket; the score is added from the ball, never by the model. */
 export async function generateCommentary(llm, ball) {
-  const facts = ballFacts(ball);
-  const text = await llm.complete({ purpose: 'commentary', system: SYSTEM_PROMPT, user: JSON.stringify(facts), maxTokens: 60, temperature: 0.8 });
-  if (text) {
-    const line = text.replace(/["“”]/g, '').split('\n')[0].trim();
-    if (line && line.length <= 200 && checkGrounded(line, facts).ok) return { text: line, source: 'ai' };
+  const facts = wicketFacts(ball);
+  const text = await llm.complete({
+    purpose: 'commentary',
+    writer: true,
+    system: SYSTEM_PROMPT,
+    user: JSON.stringify(facts),
+    maxTokens: 60,
+    temperature: 0.9,
+  });
+  const line = text?.replace(/["“”]/g, '').split('\n')[0].trim();
+  if (line && checkGrounded(line, facts).ok && isSafeLine(kindOf(ball), withPlaceholders(line, ball))) {
+    return { text: `${endSentence(line)} ${ball.battingTeam} ${ball.score.runs}/${ball.score.wickets}.`, source: 'ai' };
   }
   return { text: templateCommentary(ball), source: 'template' };
 }
@@ -110,7 +134,7 @@ export function createCommentator({ llm, balls, bus, lineBank }) {
   async function lineFor(ball) {
     const watched = llm.enabled && (await bus.isWatched(ball.matchId));
     lineBank.maybeRefresh(watched); // in the background, never awaited
-    if (watched && ball.isWicket) {
+    if (watched && ball.isWicket && kindOf(ball)) {
       const live = await generateCommentary(llm, ball);
       if (live.source === 'ai') return live;
     }

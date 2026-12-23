@@ -10,6 +10,7 @@
  *   cannot use up the calls that "Ask the match" needs.
  * - A list of routes (provider + model), tried in order. Quotas are often per
  *   model, so the next route can still answer when the first one is used up.
+ *   Commentary asks for `writer`, the model that writes best, to go first.
  * - A circuit breaker per route that skips it for a while after an error.
  */
 import { log } from '../logger.js';
@@ -22,7 +23,7 @@ const SHARES = { ask: 0.4, moderation: 0.35, summary: 0.1, commentary: 0.1, line
 /** Models that think before answering need room for it, and should think little. */
 const isReasoningModel = (model) => /gpt-oss|gemini/i.test(model);
 
-export function createLlm({ routes = [], timeoutMs = 4000, dailyCalls = 200 }, limiter = null) {
+export function createLlm({ routes = [], writerModel = '', timeoutMs = 4000, dailyCalls = 200 }, limiter = null) {
   const stats = { calls: 0, ok: 0, failed: 0, skipped: 0 };
   const chain = routes.map((r) => ({ ...r, openUntil: 0 }));
 
@@ -63,7 +64,8 @@ export function createLlm({ routes = [], timeoutMs = 4000, dailyCalls = 200 }, l
         const pause = [401, 403, 404].includes(res.status) ? 10 * 60_000 : res.status === 400 ? 0 : 15_000;
         route.openUntil = Date.now() + Math.max(retryAfterMs, pause);
         stats.failed += 1;
-        log.warn('llm http error', { model: route.model, status: res.status });
+        const code = (await res.json().catch(() => null))?.error?.code;
+        log.warn('llm http error', { model: route.model, status: res.status, code });
         return null;
       }
       const data = await res.json();
@@ -82,8 +84,9 @@ export function createLlm({ routes = [], timeoutMs = 4000, dailyCalls = 200 }, l
     }
   }
 
-  async function complete({ purpose, system, user, maxTokens = 120, temperature = 0.3, json = false, timeout = timeoutMs }) {
+  async function complete({ purpose, system, user, maxTokens = 120, temperature = 0.3, json = false, writer = false, timeout = timeoutMs }) {
     const open = chain.filter((r) => Date.now() >= r.openUntil);
+    if (writer) open.sort((a, b) => (b.model === writerModel) - (a.model === writerModel));
     if (!open.length || !(await withinCap(purpose))) {
       if (chain.length) stats.skipped += 1;
       return null;

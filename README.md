@@ -31,7 +31,7 @@ A real-time cricket match centre that a fan keeps open through a match: the live
 | Bonus | PWA that works offline for the scorecard | ✅ | `web/public/sw.js`, `useMatch.js` snapshot |
 | Bonus | Voice "Ask the match" (speech in, optional speech out) | ✅ (Chrome/Edge/Safari) | `web/src/components/Ask.jsx` |
 
-Engineering: 52 automated tests (unit + contract + realtime), a 50-client WebSocket load-test script, GitHub Actions CI, Dockerfile, a 2-instance compose file.
+Engineering: 54 automated tests (unit + contract + realtime), a 50-client WebSocket load-test script, GitHub Actions CI, Dockerfile, a 2-instance compose file.
 
 ---
 
@@ -148,7 +148,7 @@ npx wscat -c "ws://localhost:8080/ws?matchId=demo&since=0"
 ## Tests
 
 ```bash
-npm test            # 52 tests: unit, API contract, realtime (in-memory Postgres, ~5 s)
+npm test            # 54 tests: unit, API contract, realtime (in-memory Postgres, ~5 s)
 npm run loadtest    # 50 WebSocket clients against localhost:8080 for 30 s
 node server/scripts/ws-load-test.js https://129-203-85-164.sslip.io 50 30   # against the deployed app
 ```
@@ -249,7 +249,7 @@ Runtime AI inside the product:
 
 | Feature | Model | Guardrail |
 |---|---|---|
-| Ball commentary | `LLM_MODEL` (default Groq gpt-oss-20b) | Reusable lines may not contain numbers or names, only placeholders filled from the ball; live wicket lines pass the number check; template fallback |
+| Ball commentary | `LLM_MODEL` (default Groq gpt-oss-20b) | Reusable lines may not contain numbers or names, only placeholders filled from the ball; live wicket lines get no numbers and pass the same filter (no invented catcher, shot or fielder); template fallback |
 | Ask the match | same | Facts-only prompt, `NOT_IN_DATA` escape, number grounding check, deterministic rule fallback, explicit refusals |
 | Chat moderation | same | Keyword layer first; LLM verdict as JSON; fails open to the keyword verdict |
 | Innings summary (G2) | same | Highlights chosen deterministically; LLM may only reword; grounding check |

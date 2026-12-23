@@ -54,10 +54,32 @@ const NUMBER_WORDS =
 const OWN_WORDS = { one: ['one', 'single'], two: ['two', 'couple', 'pair', 'double', 'brace'], four: ['four'], six: ['six'] };
 // Claims about history or the match situation: one ball cannot prove them.
 const HISTORY =
-  /\b(first|second|third|fourth|fifth|last|final|another|again|back-to-back|consecutive|in a row|hat-?trick|milestone|maiden|partnership|target|chase|win|wins|winning|match|innings|season|career|record|yet|still|finally|early|late)\b/i;
+  /\b(first|(?<!for the )second|third|fourth|fifth|last|final|another|again|back-to-back|consecutive|in a row|hat-?trick|milestone|maiden|partnership|target|chase|win|wins|winning|match|innings|season|career|record|yet|still|finally|early|late)\b/i;
 // Fielding positions and people: not in the ball data.
 const FIELD =
   /\b(mid-?wicket|covers?|extra cover|slips?|gully|point|long-?on|long-?off|mid-?on|mid-?off|third man|fine leg|square leg|keeper|fielder|captain|umpire|deep|cow corner)\b/i;
+
+// Shot types, lines and body parts: the data says what happened, not how.
+const DETAIL =
+  /\b(leg|outside|edge[sd]?|gloves?|hands?|pads?|drives?|drove|pulls?|hooks?|cuts?|sweeps?|scoops?|flicks?|glances?|yorker|bouncer|full toss|googly|spin(?:s|ner)?|pace|seam|straight|wall|deliver(?:s|ed) an? (?:single|two|four|six))\b/i;
+// A catch needs a catcher, and the data does not name one.
+const CATCHER = /\b(?:caught|taken|held|catch|snapped up|grabbed|stumped) by\b/i;
+
+// Nor may the bowler be said to have taken it.
+const BOWLER_CATCH = /\b(?:grabs?|claims?|secures?|takes?|pulls? off|holds?|completes?|makes?)\b[^.!]*\bcatch\b|\bcatches\b/i;
+
+/** Does a line about this kind of ball claim something the ball data does not say? */
+function inventsDetail(kind, text) {
+  if (DETAIL.test(text) || FIELD.test(text) || CATCHER.test(text)) return true;
+  if (kind === 'caught' && BOWLER_CATCH.test(text)) return true;
+  if (kind !== 'bowled' && kind !== 'stumped' && /\b(stumps?|bails?|timber|castled)\b/i.test(text)) return true;
+  if (kind !== 'caught' && /\b(caught|catch|catches)\b/i.test(text)) return true;
+  if (kind === 'stumped' && /\bstumps\b/i.test(text)) return true; // the bowler does not stump anyone
+  return kind !== 'noball' && /\boversteps?\b/i.test(text);
+}
+
+/** Bank lines often come without a full stop. */
+export const endSentence = (line) => (/[.!?]$/.test(line) ? line : `${line}.`);
 
 export function isSafeLine(kind, line) {
   if (typeof line !== 'string' || line.length < 15 || line.length > 140) return false;
@@ -67,17 +89,34 @@ export function isSafeLine(kind, line) {
   if (/[{}]/.test(line.replace(/\{(batter|bowler)\}/g, ''))) return false;
   const own = OWN_WORDS[kind] ?? [];
   if ((line.match(NUMBER_WORDS) ?? []).some((w) => !own.includes(w.toLowerCase()))) return false;
-  return !HISTORY.test(line) && !FIELD.test(line);
+  if (kind === 'run_out' && /\{bowler\}|\b(runs|ran) out\b/i.test(line)) return false; // a run-out is not the bowler's wicket
+  return !HISTORY.test(line) && !inventsDetail(kind, line);
 }
 
 const SYSTEM_PROMPT = `You write lively T20 cricket commentary lines that will be reused for many different balls.
-Reply with JSON only: an object with the given keys, each an array of ${LINES_PER_KIND} different lines.
+Reply with one JSON object and nothing else: an object with the given keys, each an array of ${LINES_PER_KIND} different lines.
 Rules for every line:
-- One sentence or two short ones, 5 to 16 words.
+- One full, natural sentence or two short ones, 6 to 16 words, the way a TV commentator talks. Vary the openings and the rhythm.
 - Refer to players only as {batter} and {bowler}, written exactly like that. Use at least one of them.
 - No digits and no other numbers in words.
-- Describe only that one ball. Say nothing about the score, earlier balls, the match situation, fielders or fielding positions.
-- No quotation marks, hashtags or emojis.`;
+- You know only the result given for that key. Never add how it happened: no shot names, no direction or length, no edges, gloves, pads, fielders or fielding positions.
+- Say nothing about the score, earlier balls or the match situation.
+- A catch: never say who took it. Lbw: the ball does not hit the stumps. A run-out: do not mention {bowler}.
+- No quotation marks, hashtags or emojis.
+- Complete, spoken sentences. Never a clipped tail such as "a single secured" or "six confirmed".
+Examples of the style (write new ones, do not copy):
+dot: "{bowler} gives {batter} absolutely nothing there."
+one: "{batter} is happy to take the run and get off strike."
+two: "Good running from {batter}, and they are back for the second."
+four: "{batter} finds the gap and {bowler} can only watch it race away!"
+six: "Up, up and gone! {batter} sends {bowler} into the crowd."
+wide: "{bowler} loses control and the umpire stretches out both arms."
+noball: "{bowler} has overstepped, and that is a costly mistake."
+bowled: "Through the gate! {bowler} hits the stumps and {batter} is on the way back."
+caught: "In the air... and taken! {bowler} gets rid of {batter}."
+lbw: "Huge appeal, and up goes the finger! {bowler} traps {batter} lbw."
+run_out: "Chaos between the wickets, and {batter} is run out!"
+stumped: "{batter} is lured down the track by {bowler} and stumped!"`;
 
 export function createLineBank({ db, llm }) {
   let lines = new Map(); // kind -> shuffled lines
@@ -92,6 +131,7 @@ export function createLineBank({ db, llm }) {
     const { rows } = await db.query(`SELECT kind, text, created_at FROM commentary_lines ORDER BY random()`);
     lines = new Map();
     for (const r of rows) {
+      if (!isSafeLine(r.kind, r.text)) continue; // written before a rule was added
       if (!lines.has(r.kind)) lines.set(r.kind, []);
       lines.get(r.kind).push(r.text);
       writtenAt = Math.max(writtenAt, new Date(r.created_at).getTime());
@@ -102,6 +142,7 @@ export function createLineBank({ db, llm }) {
   async function refresh() {
     const raw = await llm.complete({
       purpose: 'lines',
+      writer: true,
       system: SYSTEM_PROMPT,
       user: JSON.stringify(KINDS),
       maxTokens: 3500,
@@ -117,7 +158,7 @@ export function createLineBank({ db, llm }) {
       return false;
     }
     const fresh = Object.keys(KINDS)
-      .map((kind) => [kind, [...new Set((Array.isArray(parsed[kind]) ? parsed[kind] : []).filter((l) => isSafeLine(kind, l)))]])
+      .map((kind) => [kind, [...new Set([parsed[kind] ?? []].flat(3).filter((l) => isSafeLine(kind, l)))]])
       .filter(([, list]) => list.length >= MIN_LINES);
     if (!fresh.length) return false;
     await db.tx(async (q) => {
@@ -147,7 +188,7 @@ export function createLineBank({ db, llm }) {
       const text = list[i % list.length]
         .replaceAll('{batter}', (ball.isWicket && ball.dismissed) || ball.batter)
         .replaceAll('{bowler}', ball.bowler);
-      return ball.isWicket ? `${text} ${ball.battingTeam} ${ball.score.runs}/${ball.score.wickets}.` : text;
+      return ball.isWicket ? `${endSentence(text)} ${ball.battingTeam} ${ball.score.runs}/${ball.score.wickets}.` : endSentence(text);
     },
 
     /** Refresh in the background when due. Never throws. */

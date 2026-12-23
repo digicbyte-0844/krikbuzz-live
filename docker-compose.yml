@@ -31,6 +31,7 @@ services:
       JWT_SECRET: local-compose-secret-change-me
       RUN_SIMULATOR: 'true'
       LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_WRITER_MODEL: ${LLM_WRITER_MODEL:-}
       LLM_FALLBACK_API_KEY: ${LLM_FALLBACK_API_KEY:-}
       LLM_FALLBACK_BASE_URL: ${LLM_FALLBACK_BASE_URL:-}
       LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}

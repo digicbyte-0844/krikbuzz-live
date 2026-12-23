@@ -85,6 +85,18 @@ test('commentary falls back to a template when the LLM invents a number', async 
   assert.equal(ok.source, 'ai');
 });
 
+test('a live wicket line may not name a catcher the data does not know', async () => {
+  const out = { ...gameBalls(1)[0], batRuns: 0, extraType: null, isWicket: true, wicketKind: 'caught', score: { runs: 11, wickets: 3, overs: '2.4' } };
+  out.dismissed = out.batter;
+  const wrong = await generateCommentary(fakeLlm(`${out.batter} is caught by ${out.bowler}!`), out);
+  assert.equal(wrong.source, 'template');
+  const right = await generateCommentary(fakeLlm(`In the air and gone! ${out.bowler} removes ${out.batter}.`), out);
+  assert.equal(right.source, 'ai');
+  assert.match(right.text, / 11\/3\.$/, 'the score is added from the ball');
+  const maths = await generateCommentary(fakeLlm(`${out.bowler} strikes, needing 42 off 2.4 overs`), out);
+  assert.equal(maths.source, 'template');
+});
+
 test('innings summary has a headline and exactly 3 highlights', () => {
   const balls = gameBalls(400, 2);
   const firstInnings = balls.filter((b) => b.innings === 1);

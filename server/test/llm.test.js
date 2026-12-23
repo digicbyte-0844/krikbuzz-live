@@ -49,6 +49,14 @@ test('llm: a used-up model is skipped and the next route answers', async () => {
   assert.equal(calls[1].auth, 'Bearer k2', 'each route uses its own key');
 });
 
+test('llm: writing tasks try the writer model first, others keep the order', async () => {
+  reply = () => ({ status: 200, text: 'ok' });
+  const llm = createLlm({ routes: routes(), writerModel: 'backup' });
+  await ask(llm);
+  await llm.complete({ purpose: 'commentary', system: 's', user: 'u', writer: true });
+  assert.deepEqual(calls.map((c) => c.model), ['main', 'backup']);
+});
+
 test('llm: the daily cap of one purpose does not use up another', async () => {
   reply = () => ({ status: 200, text: 'ok' });
   const limiter = createMemoryLimiter();
@@ -79,6 +87,12 @@ test('isSafeLine rejects anything one ball cannot prove', () => {
     ['one', 'Rohan nudges {bowler} away for a run.'.replace('{bowler}', '{player}')],
     ['dot', 'Nothing doing on that delivery at all.'],
     ['bowled', '{bowler} strikes with his first ball of the match!'],
+    ['lbw', '{batter} is lbw, the ball hits the stumps!'],
+    ['caught', '{batter} is caught by {bowler}, what a moment!'],
+    ['caught', '{bowler} pulls off a catch and {batter} exits!'],
+    ['stumped', '{batter} is stumped, a smart catch there.'],
+    ['one', '{batter} glances {bowler} away and takes a single.'],
+    ['run_out', '{bowler} celebrates as {batter} is run out!'],
   ]) assert.equal(isSafeLine(kind, line), false, line);
 });
 
@@ -100,7 +114,8 @@ test('line bank: one call covers many balls, unsafe lines are dropped, a restart
   const db = await createDb(loadConfig({ NODE_ENV: 'test', DATABASE_URL: '', PGLITE_DIR: '' }));
   try {
     const text = JSON.stringify({
-      dot: ['{bowler} keeps {batter} quiet there.', 'Good length, {batter} defends well.', '{bowler} on the spot, no run.', '{batter} misses out for the 3rd time.'],
+      // Models sometimes nest the list once too often.
+      dot: [['{bowler} keeps {batter} quiet there.', 'Good length, {batter} defends well.', '{bowler} on the spot, no run.', '{batter} misses out for the 3rd time.']],
       caught: ['{batter} holes out! {bowler} strikes!', 'In the air and taken! {batter} departs.', '{bowler} tempts {batter} and gets the wicket!'],
       six: ['Only a single good line here for {batter}.'],
     });

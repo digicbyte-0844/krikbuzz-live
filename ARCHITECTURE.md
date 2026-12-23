@@ -196,7 +196,7 @@ Every response says where the answer came from (`source: ai | data | refusal`), 
 **Commentary.** The match bowls about 34,500 balls a day; a free LLM key allows a few hundred calls. So the LLM writes *lines*, not balls:
 
 - One call returns about ten lines for one kind of ball. A line may contain placeholders such as the batter's name, but no digits, so it cannot carry a wrong number. `lineBank.js` rejects any line that breaks this and fills the rest from the ball.
-- A wicket while someone is watching gets its own live call, checked by the same number grounding as Ask.
+- A wicket while someone is watching gets its own live call. The model is told only who is out, to whom and how; it gets no numbers, and the server adds the score. The same filter rejects anything the data doesn't say, such as who took a catch.
 - If neither is available, a template line is used. Generation is asynchronous and never blocks the feed.
 
 The cost: lines repeat over a long session, and an ordinary ball's line knows the ball but not the wider story of the match. With a paid key, one call per ball would be the better choice.

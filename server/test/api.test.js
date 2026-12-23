@@ -128,9 +128,16 @@ describe('predictions and leaderboard (M4)', () => {
 
   test('an over is locked as soon as its first ball is bowled', async () => {
     const { token } = await t.signup();
-    const { nextPrediction } = (await t.api('GET', '/api/matches/demo')).body;
-    // Bowl until that over has started.
-    await t.bowlUntil((b) => b.innings === nextPrediction.innings && b.over === nextPrediction.over);
+    // Bowl until the predicted over has started. An innings can end before it
+    // does (all out, or a successful chase); then follow the next open over.
+    let nextPrediction;
+    for (let started = false; !started; ) {
+      ({ nextPrediction } = (await t.api('GET', '/api/matches/demo')).body);
+      // Skip a ball that also ends the innings: in game 1, innings 2 would then mean the next game.
+      const isTarget = (b) =>
+        b.innings === nextPrediction.innings && b.over === nextPrediction.over && !['innings_end', 'game_end'].includes(b.event);
+      started = isTarget(await t.bowlUntil((b) => isTarget(b) || b.innings > nextPrediction.innings));
+    }
     const res = await t.api('POST', '/api/matches/demo/predictions', { body: { ...nextPrediction, bucket: '0-5' }, token });
     assert.equal(res.status, 409);
     assert.equal(res.body.error.code, 'PREDICTION_LOCKED');
