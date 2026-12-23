@@ -67,11 +67,14 @@ export function matchRoutes(ctx) {
     if (!Number.isInteger(since) || since < 0) throw badRequest('since must be a non-negative integer');
     const limit = req.query.limit === undefined ? MAX_BALLS_PAGE : Number(req.query.limit);
     if (!Number.isInteger(limit) || limit < 1) throw badRequest('limit must be a positive integer');
-    const list = await balls.since(req.params.id, since, limit);
+    // since=0 means "I have seen nothing": send the latest balls, up to now.
+    // An explicit `limit` pages through the full history from the start.
+    const fresh = since === 0 && req.query.limit === undefined;
+    const list = fresh ? await balls.recent(req.params.id) : await balls.since(req.params.id, since, limit);
     res.json({
       balls: list,
       nextSince: list.length ? list[list.length - 1].seq : since,
-      hasMore: list.length === Math.min(limit, MAX_BALLS_PAGE),
+      hasMore: !fresh && list.length === Math.min(limit, MAX_BALLS_PAGE),
     });
   });
 

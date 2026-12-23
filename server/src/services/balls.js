@@ -45,6 +45,8 @@ export function toBallMessage(row) {
 }
 
 export const MAX_BALLS_PAGE = 2000;
+/** What a fan who has seen nothing (since=0) gets: about 20 minutes, 8 games. */
+export const RECENT_BALLS = 500;
 
 export function createBallService(db) {
   return {
@@ -73,6 +75,18 @@ export function createBallService(db) {
       const { rows } = await db.query(
         `SELECT * FROM balls WHERE match_id = $1 AND seq > $2 ORDER BY seq ASC LIMIT $3`,
         [matchId, since, Math.min(limit, MAX_BALLS_PAGE)],
+      );
+      return rows.map(toBallMessage);
+    },
+
+    /**
+     * The latest balls, in order. The match never ends, so "everything since
+     * ball 0" would soon be hundreds of thousands of balls.
+     */
+    async recent(matchId) {
+      const { rows } = await db.query(
+        `SELECT * FROM (SELECT * FROM balls WHERE match_id = $1 ORDER BY seq DESC LIMIT $2) latest ORDER BY seq`,
+        [matchId, RECENT_BALLS],
       );
       return rows.map(toBallMessage);
     },

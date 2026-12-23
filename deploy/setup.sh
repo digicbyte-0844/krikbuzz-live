@@ -56,6 +56,9 @@ build=--build
 echo "==> Starting ($build)"
 sudo docker compose --env-file "$ENV_FILE" -f docker-compose.prod.yml up -d "$build" --wait
 
+# Caddy reads its config only when it starts.
+sudo docker compose --env-file "$ENV_FILE" -f docker-compose.prod.yml restart caddy
+
 chmod +x deploy/backup.sh
 echo "15 21 * * * root $PWD/deploy/backup.sh" | sudo tee /etc/cron.d/krikbuzz-backup >/dev/null
 

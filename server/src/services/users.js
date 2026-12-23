@@ -44,6 +44,16 @@ export function createUserService(db) {
       return rows[0] ? publicUser(rows[0]) : null;
     },
 
+    /** Delete an account and everything that belongs to it, all or nothing. */
+    async remove(id) {
+      await db.tx(async (q) => {
+        await q.query(`DELETE FROM chat_messages WHERE user_id = $1`, [id]);
+        await q.query(`DELETE FROM predictions WHERE user_id = $1`, [id]);
+        await q.query(`DELETE FROM push_subscriptions WHERE user_id = $1`, [id]);
+        await q.query(`DELETE FROM users WHERE id = $1`, [id]);
+      });
+    },
+
     /** Create or update a seeded account (used for the demo admin and fan). */
     async upsertSeed({ email, password, name, role }) {
       const hash = await bcrypt.hash(password, 10);

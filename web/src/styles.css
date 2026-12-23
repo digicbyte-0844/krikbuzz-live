@@ -457,3 +457,23 @@ h2 { font-size: 1.25rem; line-height: 1.2; font-weight: 650; letter-spacing: -0.
   .tok, .bucket, .tab[aria-selected='true'] { border: 1px solid; }
 }
 
+
+/* ---------- footer, legal pages, error pages ---------- */
+.site-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; margin-top: 24px; font-size: 0.9375rem; }
+.site-foot a { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); }
+.page { padding-block: 24px 40px; }
+a.brand { color: inherit; text-decoration: none; min-height: 44px; }
+a.btn { text-decoration: none; color: inherit; }
+.legal, .error-page { max-width: 760px; margin-inline: auto; }
+.legal h1, .error-page h1 { font-size: clamp(1.75rem, 5vw, 2.25rem); line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
+.legal a, .agree a { color: var(--accent); text-underline-offset: 3px; }
+.legal > * + * { margin-top: 12px; }
+.legal section { margin-top: 28px; }
+.legal section > * + * { margin-top: 10px; }
+.legal ul { padding-left: 20px; list-style: disc; }
+.legal li + li { margin-top: 8px; }
+.error-page { display: grid; justify-items: center; gap: 12px; padding-block: 40px; text-align: center; }
+.error-code { margin: 0; font-size: clamp(4.5rem, 22vw, 8rem); line-height: 1; font-weight: 800; color: var(--accent); }
+.delete-account > * + * { margin-top: 10px; }
+.btn.btn-danger { background: var(--out); color: #fff; }
+.agree { margin-bottom: 12px; }

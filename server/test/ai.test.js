@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkGrounded } from '../src/ai/grounding.js';
+import { checkGrounded, unknownNames } from '../src/ai/grounding.js';
 import { keywordCheck, createModerator } from '../src/ai/moderation.js';
 import { answerFromRules, createAsk, findLeaders, REFUSAL } from '../src/ai/ask.js';
 import { buildFacts } from '../src/ai/facts.js';
@@ -30,6 +30,12 @@ test('grounding rejects numbers that are not in the facts', () => {
   assert.equal(checkGrounded('They are 45 in 4.3 overs at 10.38', facts).ok, true);
   assert.deepEqual(checkGrounded('They are 46 in 4.3 overs', facts).unknown, ['46']);
   assert.equal(checkGrounded('Over 7 was huge', facts, 'what happened in over 7?').ok, true, 'numbers from the question are allowed');
+});
+
+test('unknownNames skips the first word of a sentence and names in the facts', () => {
+  const facts = { batting: [{ player: 'Karthik Raman' }] };
+  assert.deepEqual(unknownNames("The leader is Karthik Raman. They need 16. Raman's rate is best.", facts), []);
+  assert.deepEqual(unknownNames('The leader is Virat Kohli.', facts), ['Virat', 'Kohli']);
 });
 
 test('keyword moderation catches obfuscated abuse and allows banter', () => {
@@ -114,6 +120,25 @@ test('an AI answer that leaves out a tied player is replaced from the data', asy
   assert.match(partial.answer, /Yash Gokhale/);
   const full = await ask('Nikhil Joshi and Yash Gokhale are level on 6.');
   assert.equal(full.source, 'ai');
+});
+
+test('Ask refuses topics, names and numbers that are not in the match data', async () => {
+  const balls = tiedGame();
+  const ask = (reply, question) =>
+    createAsk({
+      llm: fakeLlm(reply),
+      matches: { get: async () => match },
+      balls: { last: async () => balls.at(-1), ofGame: async () => balls },
+    }).answer('demo', question);
+  // With or without the AI, a loose keyword must not turn into an unrelated answer.
+  for (const reply of [null, 'NOT_IN_DATA'])
+    for (const q of ['What is the total prize money?', 'Who won the toss?', 'What is the score in the India match?', 'How old is Nikhil Joshi?'])
+      assert.equal((await ask(reply, q)).source, 'refusal', q);
+  // A name or number that only the question mentions may be denied, not confirmed.
+  assert.notEqual((await ask('Yes, Virat Kohli scored 183.', 'Did Virat Kohli score 183?')).source, 'ai');
+  assert.notEqual((await ask('The top scorer is Virat Kohli.', 'Who is the top batter?')).source, 'ai');
+  assert.equal((await ask('No, nobody has scored 183.', 'Did anyone score 183?')).source, 'ai');
+  assert.equal((await ask(null, 'What do they need to win?')).source, 'data');
 });
 
 test('commentary falls back to a template when the LLM invents a number', async () => {

@@ -40,9 +40,14 @@ export function Predict({ nextPrediction, balls, leaderboard, lastOverResult }) 
       setToast({ points, runs, over });
       return list.map((p) => (p === pick ? { ...p, status: 'scored', points, actualRuns: runs } : p));
     });
+    // Then confirm with the server: a pick is void if its over was never bowled.
+    if (user)
+      api(`/api/matches/${MATCH_ID}/predictions/me`)
+        .then((r) => setMine(r.predictions))
+        .catch(() => {});
     const t = setTimeout(() => setToast(null), 6000);
     return () => clearTimeout(t);
-  }, [lastOverResult]);
+  }, [lastOverResult, user]);
 
   useEffect(() => {
     setChoice(null);
@@ -147,7 +152,7 @@ export function Predict({ nextPrediction, balls, leaderboard, lastOverResult }) 
                 </span>
                 <span className="num">{p.bucket}</span>
                 <span className={`chip chip-${p.status === 'scored' ? (p.points ? 'win' : 'loss') : p.status}`}>
-                  {p.status === 'pending' ? 'pending' : p.status === 'void' ? 'void' : `+${p.points}`}
+                  {p.status === 'pending' ? 'pending' : p.status === 'void' ? 'not bowled' : `+${p.points}`}
                 </span>
               </li>
             ))}

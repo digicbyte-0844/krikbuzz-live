@@ -3,6 +3,8 @@
  * against a real server on a random port.
  */
 import { after, before, describe, test } from 'node:test';
+import { existsSync } from 'node:fs';
+import { RECENT_BALLS } from '../src/services/balls.js';
 import assert from 'node:assert/strict';
 import { startTestServer } from './helpers.js';
 import { buildScorecard, nextOpenOver } from '../../shared/cricket.js';
@@ -52,6 +54,21 @@ describe('health and auth (M1)', () => {
     assert.equal(me.body.user.email, 'riya@example.com');
   });
 
+  test('a fan can delete their account and everything in it; demo accounts are protected', async () => {
+    const { token, user } = await t.signup('Leaving');
+    const { nextPrediction } = (await t.api('GET', '/api/matches/demo')).body;
+    await t.api('POST', '/api/matches/demo/chat', { body: { text: 'goodbye all' }, token });
+    await t.api('POST', '/api/matches/demo/predictions', { body: { ...nextPrediction, bucket: '0-5' }, token });
+    assert.equal((await t.api('DELETE', '/api/auth/me')).status, 401);
+    assert.equal((await t.api('DELETE', '/api/auth/me', { token })).status, 200);
+    const { messages } = (await t.api('GET', '/api/matches/demo/chat')).body;
+    assert.ok(!messages.some((m) => m.userId === user.id));
+    assert.equal((await t.api('POST', '/api/auth/login', { body: { email: user.email, password: 'password123' } })).status, 401);
+    // The old token is still signed correctly, but it must not work or crash.
+    assert.equal((await t.api('POST', '/api/matches/demo/chat', { body: { text: 'still here' }, token })).status, 401);
+    assert.equal((await t.api('DELETE', '/api/auth/me', { token: await t.adminToken() })).status, 403);
+  });
+
   test('a tampered token is rejected', async () => {
     const { token } = await t.signup();
     const forged = `${token.slice(0, -3)}abc`;
@@ -96,6 +113,23 @@ describe('live feed and scorecard (M2)', () => {
     assert.equal(current.legalBalls, last.score.legalBalls);
     const legal = summary.balls.filter((b) => b.innings === last.innings && b.isLegal).length;
     assert.equal(last.score.legalBalls, legal, 'overs count legal balls only');
+  });
+
+  test('odd input is a 400, never a server error', async () => {
+    const { token } = await t.signup();
+    const nul = String.fromCharCode(0);
+    for (const res of [
+      await t.api('GET', '/api/matches/demo/balls?since=99999999999'),
+      await t.api('GET', '/api/matches/%E0%A4%A'),
+      await t.api('POST', '/api/matches/demo/chat', { body: { text: `hello${nul}there` }, token }),
+      await t.api('POST', '/api/auth/signup', { body: { email: `nul${Date.now()}@test.dev`, password: 'password123', name: `a${nul}b` } }),
+    ]) assert.equal(res.status, 400, JSON.stringify(res.body));
+  });
+
+  test('pages: known ones are 200, others 404, also for HEAD (link checkers)', async (ctx) => {
+    if (!existsSync(new URL('../../web/dist/index.html', import.meta.url))) return ctx.skip('web app not built');
+    for (const [path, status] of [['/', 200], ['/privacy', 200], ['/terms/', 200], ['/no-such-page', 404]])
+      assert.equal((await fetch(t.base + path, { method: 'HEAD' })).status, status, path);
   });
 
   test('unknown match -> 404, bad since -> 400', async () => {
@@ -284,6 +318,30 @@ describe('realtime (M3)', () => {
   test('unknown match is refused at the WebSocket handshake', async () => {
     const client = t.connect('matchId=nope');
     await assert.rejects(client.opened);
+  });
+
+  test('a new fan (since=0) gets the latest balls, up to now, once the history is long', async () => {
+    let last = (await t.api('GET', '/api/matches')).body.matches[0].lastSeq;
+    while (last <= RECENT_BALLS) last = (await t.bowl(1))[0].seq;
+    const expected = Array.from({ length: RECENT_BALLS }, (_, i) => last - RECENT_BALLS + 1 + i);
+    const rest = (await t.api('GET', '/api/matches/demo/balls?since=0')).body;
+    assert.deepEqual(rest.balls.map((b) => b.seq), expected);
+    assert.equal(rest.hasMore, false);
+    const client = t.connect('matchId=demo&since=0');
+    await client.waitFor((m) => m.some((x) => x.type === 'replay_complete'));
+    assert.deepEqual(client.balls().map((b) => b.seq), expected);
+    client.ws.close();
+    // The full history is still there: any other `since`, or paging with `limit`.
+    assert.equal((await t.api('GET', '/api/matches/demo/balls?since=1')).body.balls[0].seq, 2);
+    assert.equal((await t.api('GET', '/api/matches/demo/balls?since=0&limit=5')).body.balls[0].seq, 1);
+  });
+
+  test('a since from the future still gets live balls', async () => {
+    const client = t.connect('matchId=demo&since=900000');
+    await client.waitFor((m) => m.some((x) => x.type === 'replay_complete'));
+    const [live] = await t.bowl(1);
+    await client.waitFor(() => client.balls().some((b) => b.seq === live.seq));
+    client.ws.close();
   });
 
   test('next open over matches the shared helper', async () => {

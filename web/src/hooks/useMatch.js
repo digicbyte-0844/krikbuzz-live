@@ -6,6 +6,9 @@
  *    ball we missed, in order, then streams live ones.
  * 3. On disconnect: reconnect with exponential backoff + jitter, again with
  *    since=<last seq>. Nothing is ever missed, and duplicates are dropped by seq.
+ *    Chat, AI lines and summaries sent while we were away are fetched after
+ *    the replay (catchUp). After a long absence the summary is reloaded first,
+ *    instead of replaying hours of finished games.
  * 4. If the very first load fails (offline), show the last saved summary.
  */
 import { useCallback, useEffect, useReducer, useRef } from 'react';
@@ -14,6 +17,7 @@ import { api, MATCH_ID, wsUrl } from '../lib/api.js';
 
 const SNAPSHOT_KEY = `kb.snapshot.${MATCH_ID}`;
 const MAX_CHAT = 100;
+const LONG_ABSENCE_MS = 2 * 60_000;
 
 const initial = {
   status: 'loading', // loading | ready | error
@@ -74,6 +78,20 @@ function reducer(state, action) {
           b.seq === action.seq ? { ...b, commentary: action.text, commentarySource: action.source } : b,
         ),
       };
+    case 'fill': {
+      // Details of the current game that were sent while we were disconnected.
+      const s = action.summary;
+      if (s.game !== state.game) return state;
+      const lines = new Map(s.balls.map((b) => [b.seq, b]));
+      return {
+        ...state,
+        inningsSummaries: s.inningsSummaries ?? state.inningsSummaries,
+        balls: state.balls.map((b) => {
+          const saved = b.commentary ? null : lines.get(b.seq);
+          return saved?.commentary ? { ...b, commentary: saved.commentary, commentarySource: saved.commentarySource } : b;
+        }),
+      };
+    }
     case 'chat_history':
       return { ...state, chat: action.messages };
     case 'chat':
@@ -96,6 +114,9 @@ function reducer(state, action) {
 export function useMatch() {
   const [state, dispatch] = useReducer(reducer, initial);
   const lastSeqRef = useRef(0);
+  const lastHeardRef = useRef(Date.now());
+  const ballsRef = useRef([]);
+  ballsRef.current = state.balls;
   const oversRef = useRef(5);
   const wsRef = useRef(null);
   const retryRef = useRef(0);
@@ -106,6 +127,7 @@ export function useMatch() {
     try {
       const summary = await api(`/api/matches/${MATCH_ID}`);
       lastSeqRef.current = summary.lastSeq;
+      lastHeardRef.current = Date.now();
       oversRef.current = summary.match.oversPerInnings;
       dispatch({ type: 'summary', summary });
       try {
@@ -115,10 +137,12 @@ export function useMatch() {
       }
       return true;
     } catch (error) {
+      if (lastSeqRef.current) return false; // keep what is on screen
       const saved = localStorage.getItem(SNAPSHOT_KEY);
       if (saved) {
         const summary = JSON.parse(saved);
         lastSeqRef.current = summary.lastSeq;
+        lastHeardRef.current = 0; // of unknown age: load a fresh one before going live
         oversRef.current = summary.match.oversPerInnings;
         dispatch({ type: 'summary', summary, stale: true });
       } else {
@@ -128,16 +152,39 @@ export function useMatch() {
     }
   }, []);
 
-  const connect = useCallback(() => {
+  const loadExtras = useCallback(() => {
+    api(`/api/matches/${MATCH_ID}/chat`).then((r) => dispatch({ type: 'chat_history', messages: r.messages })).catch(() => {});
+    api(`/api/matches/${MATCH_ID}/leaderboard`).then((r) => dispatch({ type: 'leaderboard', leaderboard: r.leaderboard })).catch(() => {});
+  }, []);
+
+  /** After the replay: fetch what the replay does not carry. */
+  const catchUp = useCallback(
+    (reconnected) => {
+      if (reconnected) loadExtras();
+      // Also on a first load: a line may be written between loading and joining.
+      if (reconnected || ballsRef.current.some((b) => !b.commentary))
+        api(`/api/matches/${MATCH_ID}`).then((summary) => dispatch({ type: 'fill', summary })).catch(() => {});
+    },
+    [loadExtras],
+  );
+
+  const connect = useCallback(async () => {
     if (unmounted.current) return;
     clearTimeout(timerRef.current);
-    wsRef.current?.close();
+    const previous = wsRef.current;
+    wsRef.current = null;
+    previous?.close();
+    if (Date.now() - lastHeardRef.current > LONG_ABSENCE_MS) {
+      await loadSummary();
+      if (unmounted.current || wsRef.current) return; // another attempt won
+    }
 
     const ws = new WebSocket(wsUrl(MATCH_ID, lastSeqRef.current));
     wsRef.current = ws;
     dispatch({ type: 'connection', connection: retryRef.current ? 'reconnecting' : 'connecting' });
 
     ws.onmessage = (event) => {
+      lastHeardRef.current = Date.now();
       let msg;
       try {
         msg = JSON.parse(event.data);
@@ -151,6 +198,7 @@ export function useMatch() {
           dispatch({ type: 'ball', ball: msg, nextPrediction: nextOpenOver(msg, oversRef.current) });
           break;
         case 'replay_complete':
+          catchUp(retryRef.current > 0);
           retryRef.current = 0;
           dispatch({ type: 'connection', connection: 'live' });
           break;
@@ -178,15 +226,14 @@ export function useMatch() {
       dispatch({ type: 'connection', connection: navigator.onLine ? 'reconnecting' : 'offline' });
       timerRef.current = setTimeout(connect, delay);
     };
-  }, []);
+  }, [loadSummary, catchUp]);
 
   useEffect(() => {
     unmounted.current = false;
     (async () => {
       await loadSummary();
       connect();
-      api(`/api/matches/${MATCH_ID}/chat`).then((r) => dispatch({ type: 'chat_history', messages: r.messages })).catch(() => {});
-      api(`/api/matches/${MATCH_ID}/leaderboard`).then((r) => dispatch({ type: 'leaderboard', leaderboard: r.leaderboard })).catch(() => {});
+      loadExtras();
     })();
 
     const reconnectNow = () => {
@@ -209,7 +256,7 @@ export function useMatch() {
       window.removeEventListener('offline', onOffline);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [connect, loadSummary]);
+  }, [connect, loadSummary, loadExtras]);
 
   const retry = useCallback(async () => {
     if (await loadSummary()) connect();

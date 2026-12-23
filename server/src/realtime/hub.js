@@ -8,6 +8,7 @@
  *
  *   1. JOIN the room first, in "buffering" mode: live events are queued, not sent.
  *   2. REPLAY from the database: every ball with seq > since, in order, paged.
+ *      (since=0 is a new fan, not a reconnect: they get the latest balls.)
  *   3. DRAIN the queue, skipping any ball whose seq was already sent in step 2.
  *   4. Switch to live mode.
  *
@@ -18,6 +19,7 @@
  */
 import { WebSocketServer } from 'ws';
 import { log } from '../logger.js';
+import { RECENT_BALLS } from '../services/balls.js';
 
 const REPLAY_PAGE = 1000;
 const MAX_QUEUE = 10_000;
@@ -69,7 +71,10 @@ export function createHub({ server, balls, matches }) {
   }
 
   async function replay(ws, since) {
-    let cursor = since;
+    const newest = (await balls.last(ws.matchId))?.seq ?? 0;
+    // A `since` we never sent (the client is ahead of us) must not hide live balls.
+    if (since > newest) ws.lastBallSeq = newest;
+    let cursor = since === 0 ? Math.max(0, newest - RECENT_BALLS) : ws.lastBallSeq;
     for (;;) {
       if (ws.readyState !== ws.OPEN) return;
       const page = await balls.since(ws.matchId, cursor, REPLAY_PAGE);

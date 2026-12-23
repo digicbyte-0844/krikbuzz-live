@@ -161,6 +161,8 @@ sequenceDiagram
 - Joining the room **before** reading the database closes the race where a ball is bowled between "read missed balls" and "start listening".
 - Because seq is gap-free, "skip if seq ≤ last sent" removes the overlap exactly. The drain and the switch to live run with no `await` in between, so nothing can interleave.
 - The client keeps `lastSeq` and also drops any ball with `seq ≤ lastSeq`. It reconnects with exponential backoff plus jitter (so 100k clients don't reconnect in lockstep), and again immediately on the `online` and `visibilitychange` events.
+- The replay carries balls. Chat, AI lines and innings summaries sent meanwhile are fetched right after it (`catchUp` in `useMatch.js`). After more than 2 minutes away, the client loads the current game first instead of replaying finished ones.
+- `since=0` is a new fan, not a reconnect: they get the latest 500 balls, because the match never ends.
 - A slow consumer (more than 2 MB buffered) is disconnected rather than allowed to grow server memory. Its client reconnects with `since` and loses nothing.
 - Tested in `server/test/api.test.js`: balls are bowled during the replay and the client must see exactly `since+1 … last`, in order, with no duplicates.
 
@@ -184,10 +186,11 @@ sequenceDiagram
    - The model only sees that object (Ask) or a single ball (commentary).
 2. **Strict prompt.** The model must use only numbers from the facts and reply `NOT_IN_DATA` when it can't answer. Temperature is 0 for Ask.
 3. **Number grounding (the real guardrail).**
-   - `grounding.js` extracts every number in the model's output and checks each one exists in the facts (or in the user's question).
-   - If any number is unknown, the output is **discarded**.
+   - `grounding.js` extracts every number in the model's output and checks each one exists in the facts.
+   - If any number is unknown, the output is **discarded**. So is an answer with a name the facts don't contain.
+   - A number or name that appears only in the question may be denied ("nobody has scored 183") but not confirmed.
    - For "who has the most/best" questions, `findLeaders` works out everyone who shares the lead. An answer that leaves out a tied player is discarded too.
-4. **Deterministic fallback.** `answerFromRules` answers common questions (top scorer, wickets, run rate, required rate, sixes, a named player...) by reading the facts directly.
+4. **Deterministic fallback.** `answerFromRules` answers common questions (top scorer, wickets, run rate, required rate, sixes, a named player...) by reading the facts directly. If the model read the question and said `NOT_IN_DATA`, only exact rules (who leads, what is needed to win) may overrule it.
 5. **Refuse otherwise.**
    - Questions about the future or about things outside the match (weather, careers, other tournaments) are refused before the LLM is called.
    - If neither the LLM nor the rules produce a grounded answer, the reply is a refusal.
@@ -223,7 +226,7 @@ Blocked messages get HTTP 422 and are never stored. The rate limit (sliding wind
 | JWT in `localStorage` + Bearer header | Required by the contract (Bearer auth); immune to CSRF | Readable by XSS. Mitigated by React escaping, CSP via helmet, no `dangerouslySetInnerHTML` |
 | Role inside the JWT | No DB lookup per request | A role change applies at the next login (tokens expire in 7 days) |
 | Single simulator instance | One writer means seq is trivially ordered | Not highly available. The row lock and PK make a second writer safe, but not useful |
-| Balls endpoint pages at 2,000 | A `since=0` call after weeks of looping would be huge | Clients follow `nextSince` / `hasMore` |
+| Balls endpoint pages at 2,000; `since=0` gives the latest 500 | The history grows by about 34,500 balls a day | Full history needs `limit` plus `nextSince` / `hasMore` |
 | Summary cache per process, dropped on every ball | DB sees ≤ 1 summary query per ball per instance however many fans load | Memory per match (tiny) |
 
 ## 5. What breaks first at 100,000 fans (walkthrough Q3)

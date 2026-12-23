@@ -12,6 +12,7 @@ import { Ask } from './components/Ask.jsx';
 import { AuthDialog } from './components/AuthDialog.jsx';
 import { AdminBar } from './components/AdminBar.jsx';
 import { LiveRail } from './components/LiveRail.jsx';
+import { SiteFooter } from './components/Page.jsx';
 import { Announcer } from './components/Announcer.jsx';
 import { TabList, TabPanel } from './components/Tabs.jsx';
 import { ErrorState, Skeleton } from './components/States.jsx';
@@ -21,21 +22,22 @@ export default function App() {
   const { user } = useAuth();
   const [tab, setTab] = useState('live');
   const [unreadChat, setUnreadChat] = useState(0);
-  const seenChat = useRef(0);
+  const seenChat = useRef(0); // id of the newest message seen
 
   const innings = useMemo(() => buildScorecard(m.balls), [m.balls]);
 
   // Unread badge on the Chat tab while the fan is elsewhere.
   useEffect(() => {
+    const newest = m.chat.at(-1)?.id ?? 0;
     if (tab === 'chat') {
-      seenChat.current = m.chat.length;
+      seenChat.current = newest;
       setUnreadChat(0);
     } else if (seenChat.current === 0) {
-      seenChat.current = m.chat.length;
+      seenChat.current = newest;
     } else {
-      setUnreadChat(Math.max(0, m.chat.length - seenChat.current));
+      setUnreadChat(m.chat.filter((msg) => msg.id > seenChat.current).length);
     }
-  }, [m.chat.length, tab]);
+  }, [m.chat, tab]);
 
   const tabs = [
     { id: 'live', label: 'Live' },
@@ -107,6 +109,7 @@ export default function App() {
               <TabPanel id="ask" active={tab}>
                 <Ask />
               </TabPanel>
+              <SiteFooter />
             </div>
           </>
         )}

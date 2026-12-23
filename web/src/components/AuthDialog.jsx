@@ -99,6 +99,11 @@ export function AuthDialog() {
         })}
 
         <InlineError>{error}</InlineError>
+        {mode === 'signup' && (
+          <p className="muted small agree">
+            By creating an account you agree to the <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.
+          </p>
+        )}
         <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
           {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
         </button>

@@ -31,7 +31,7 @@ A real-time cricket match centre that a fan keeps open through a match: the live
 | Bonus | PWA that works offline for the scorecard | ✅ | `web/public/sw.js`, `useMatch.js` snapshot |
 | Bonus | Voice "Ask the match" (speech in, optional speech out) | ✅ (Chrome/Edge/Safari) | `web/src/components/Ask.jsx` |
 
-Engineering: 56 automated tests (unit + contract + realtime), a 50-client WebSocket load-test script, GitHub Actions CI, Dockerfile, a 2-instance compose file.
+Engineering: 63 automated tests (unit + contract + realtime), a 50-client WebSocket load-test script, GitHub Actions CI, Dockerfile, a 2-instance compose file.
 
 ---
 
@@ -42,7 +42,7 @@ Engineering: 56 automated tests (unit + contract + realtime), a 50-client WebSoc
 | Admin | `admin@krikbuzz.live` | `Admin@12345` |
 | Fan | `fan@krikbuzz.live` | `Fan@12345` |
 
-These are demo accounts seeded on boot (`SEED_DEMO_USERS=true`). Anyone can also sign up; signup always creates a **fan**. The sign-in dialog has one-tap buttons for both demo accounts.
+These are demo accounts seeded on boot (`SEED_DEMO_USERS=true`). Anyone can also sign up; signup always creates a **fan**, who can delete the account again on the `/privacy` page. The sign-in dialog has one-tap buttons for both demo accounts.
 
 ---
 
@@ -87,6 +87,7 @@ See [`.env.example`](.env.example) for the full list. The important ones:
 | `BALL_INTERVAL_MS` | `2500` | Ball every 2.5 s (capped at 3 s) |
 | `OVERS_PER_INNINGS` | `5` | Short games so the demo loops through innings, results and summaries quickly |
 | `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | Groq | Any OpenAI-compatible endpoint; `LLM_MODEL` is a comma-separated list tried in order |
+| `LLM_WRITER_MODEL` | `openai/gpt-oss-120b` | The model tried first for commentary |
 | `LLM_FALLBACK_API_KEY` | empty | Optional second provider (Google AI Studio by default) |
 | `LLM_DAILY_CALLS` | `200` | Daily cap on LLM calls, shared out between the features |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | empty | Wicket push notifications (`npx web-push generate-vapid-keys`) |
@@ -103,9 +104,10 @@ Bearer token auth: `Authorization: Bearer <token>`. Errors always look like `{ "
 | POST | `/api/auth/signup` | | `{email, password, name}` → `201 { token, user }` (409 if the email exists) |
 | POST | `/api/auth/login` | | `{email, password}` → `{ token, user }` (401 on bad credentials) |
 | GET | `/api/auth/me` | fan | → `{ user }` |
+| DELETE | `/api/auth/me` | fan | → `{ ok: true }`: deletes the account, its predictions and chat messages (403 for the demo accounts) |
 | GET | `/api/matches` | | → `{ matches: [...] }` |
 | GET | `/api/matches/:id` | | → summary: all balls of the current game, `nextPrediction`, innings summaries |
-| GET | `/api/matches/:id/balls?since=<seq>` | | → `{ balls: [...], nextSince, hasMore }`, every ball after `seq`, paged at 2,000 |
+| GET | `/api/matches/:id/balls?since=<seq>` | | → `{ balls: [...], nextSince, hasMore }`, every ball after `seq`, paged at 2,000. `since=0` (or none) gives the latest 500, up to now |
 | POST | `/api/matches/:id/predictions` | fan | `{innings, over, bucket}` → `201 { prediction }`; 409 `ALREADY_PREDICTED` / `PREDICTION_LOCKED` |
 | GET | `/api/matches/:id/predictions/me` | fan | → `{ predictions }` |
 | GET | `/api/matches/:id/leaderboard` | | → `{ leaderboard: [{rank, userId, name, points, exact, played}] }` |
@@ -118,6 +120,7 @@ Bearer token auth: `Authorization: Bearer <token>`. Errors always look like `{ "
 **Conventions:**
 - `over` is 1-based (the first over is over 1).
 - `innings` is a match-wide counter: the demo match loops forever, so game *N* is innings *2N-1* and *2N*. A prediction may also send `innings: 1` or `2` (innings within the current game); the server maps it to the global number.
+- `since=0` means "I have seen nothing yet". The match never ends, so REST and WebSocket both answer with the latest 500 balls instead of the whole history. Any other `since` gets every later ball. To page through everything from ball 1, add a limit: `?since=0&limit=2000`, then follow `nextSince`.
 - `nextPrediction` in the match summary always names an over that is still open.
 
 ### WebSocket: `/ws?matchId=<id>&since=<seq>`
@@ -134,7 +137,7 @@ Server → client messages:
 | `innings_summary` | An innings ended (G2) | `headline`, `highlights[3]`, `source` |
 | `chat` | A message passed moderation | `message` |
 
-Without `since` the client gets live events only. The client may send `{"type":"ping"}` and receives a `pong`.
+Without `since` the client gets live events only; with `since=0` it gets the latest 500 balls first. The client may send `{"type":"ping"}` and receives a `pong`.
 
 ```bash
 # Try it
@@ -148,7 +151,7 @@ npx wscat -c "ws://localhost:8080/ws?matchId=demo&since=0"
 ## Tests
 
 ```bash
-npm test            # 56 tests: unit, API contract, realtime (in-memory Postgres, ~5 s)
+npm test            # 63 tests: unit, API contract, realtime (in-memory Postgres, ~20 s)
 npm run loadtest    # 50 WebSocket clients against localhost:8080 for 30 s
 node server/scripts/ws-load-test.js https://129-203-85-164.sslip.io 50 30   # against the deployed app
 ```
@@ -157,7 +160,7 @@ node server/scripts/ws-load-test.js https://129-203-85-164.sslip.io 50 30   # ag
 |---|---|
 | `cricket.test.js` | Buckets, 10/3/0 points, legal-ball overs, run rate, over locking, wides vs no-balls in the scorecard |
 | `engine.test.js` | 6 legal balls per over, running score equals rebuilt scorecard, innings/game endings, bowler rotation |
-| `ai.test.js` | Grounding rejects invented numbers, moderation (leetspeak, Hindi abuse, threats), grounded rule answers, commentary fallback, G2 summary |
+| `ai.test.js` | Grounding rejects invented numbers and names, ties name everyone, moderation (leetspeak, Hindi abuse, threats), grounded rule answers, commentary fallback, G2 summary |
 | `llm.test.js` | Model and provider fallback, daily caps, reusable commentary lines: placeholders only, filled from the ball |
 | `push.test.js` | Wicket alerts accept real browser push services only |
 | `api.test.js` | Every contract endpoint, 401 vs 403, concurrent duplicate predictions (exactly one 201), lock at over start, scoring + leaderboard, chat 422/429, Ask grounding and refusals, WebSocket replay during live play, **50 clients < 1 s** |
@@ -234,7 +237,7 @@ krikbuzz-live/
 
 ## AI usage log
 
-> Round 2 allows any AI tool, but I must understand every line I ship. This log records what was AI-assisted and how I checked it. **Update it as you keep working.**
+> Round 2 allows any AI tool, but I must understand every line I ship. This log records what was AI-assisted and how I checked it.
 
 | Date | Tool | What it helped with | How I verified / what I changed |
 |---|---|---|---|
@@ -243,14 +246,15 @@ krikbuzz-live/
 | 23 Dec | Claude Code (Claude Opus 5.6) | Restricted push subscriptions to browser push services (SSRF), added a rate limit and timeout | 2 new tests; subscribed in Edge on the live site and received a real wicket alert |
 | 23 Dec | Claude Code (Claude Opus 5.6) | Made the AI fit a free quota: reusable commentary lines, daily caps, fallback models | 8 new tests with a fake LLM |
 | 23 Dec | Claude Code (Claude Opus 5.6) | Redesigned the whole interface for phone and desktop (two designs compared), added the run chart | axe accessibility check on 5 screens × 4 widths × light and dark, tab arrow keys, screenshots |
-| _next_ | | | |
+| 23 Dec | Claude Code (Claude Opus 5.6) | Accuracy pass: commentary may not invent catchers or shots, Ask names every tied player and refuses unknown names and topics, `since=0` gives the latest balls, reconnecting fans also get missed chat | 10 new tests; asked the live AI about real ties; cut the connection in a real browser and compared |
+| 23 Dec | Claude Code (Claude Opus 5.6) | Error pages, privacy policy, terms, account deletion | 1 new test; checked every statement against the code; axe check on phone and desktop sizes |
 
 Runtime AI inside the product:
 
 | Feature | Model | Guardrail |
 |---|---|---|
-| Ball commentary | `LLM_MODEL` (default Groq gpt-oss-20b) | Reusable lines may not contain numbers or names, only placeholders filled from the ball; live wicket lines get no numbers and pass the same filter (no invented catcher, shot or fielder); template fallback |
-| Ask the match | same | Facts-only prompt, `NOT_IN_DATA` escape, number grounding check, deterministic rule fallback, explicit refusals |
+| Ball commentary | `LLM_WRITER_MODEL` (default Groq gpt-oss-120b), then `LLM_MODEL` | Reusable lines may not contain numbers or names, only placeholders filled from the ball; live wicket lines get no numbers and pass the same filter (no invented catcher, shot or fielder); template fallback |
+| Ask the match | `LLM_MODEL` (default Groq gpt-oss-20b) | Facts-only prompt, `NOT_IN_DATA` escape, number, name and tie checks, deterministic rule fallback, explicit refusals |
 | Chat moderation | same | Keyword layer first; LLM verdict as JSON; fails open to the keyword verdict |
 | Innings summary (G2) | same | Highlights chosen deterministically; LLM may only reword; grounding check |
 

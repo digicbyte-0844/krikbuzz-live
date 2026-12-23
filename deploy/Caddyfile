@@ -8,4 +8,24 @@
 		health_uri /api/health
 		health_interval 5s
 	}
+
+	# Both instances are down (e.g. during a deploy): a friendly page that
+	# reloads itself, instead of a blank one.
+	handle_errors 502 503 504 {
+		header Content-Type "text/html; charset=utf-8"
+		header Retry-After 10
+		respond <<HTML
+			<!doctype html>
+			<html lang="en">
+			<head>
+			<meta charset="utf-8">
+			<meta name="viewport" content="width=device-width, initial-scale=1">
+			<meta http-equiv="refresh" content="10">
+			<title>Back in a moment | Krikbuzz Live</title>
+			<style>body{margin:0;min-height:100vh;display:grid;place-content:center;gap:12px;padding:24px;text-align:center;font:1rem/1.5 system-ui,sans-serif;background:#0d3b29;color:#fff}h1{margin:0;font-size:1.75rem}p{margin:0}</style>
+			</head>
+			<body><h1>Drinks break</h1><p>Krikbuzz Live is restarting. This page reloads by itself.</p></body>
+			</html>
+			HTML
+	}
 }

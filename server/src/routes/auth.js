@@ -4,7 +4,7 @@ import { parseBody } from '../http/validate.js';
 import { enforceLimit } from '../http/rateLimit.js';
 import { requireAuth } from '../auth/middleware.js';
 import { signToken } from '../auth/tokens.js';
-import { notFound } from '../http/errors.js';
+import { forbidden, notFound } from '../http/errors.js';
 
 const email = z.string().trim().toLowerCase().email('Enter a valid email').max(254);
 
@@ -45,6 +45,15 @@ export function authRoutes({ config, users, limiter }) {
     const user = await users.byId(req.user.id);
     if (!user) throw notFound('User no longer exists');
     res.json({ user });
+  });
+
+  r.delete('/me', requireAuth, async (req, res) => {
+    const user = await users.byId(req.user.id);
+    if (!user) throw notFound('User no longer exists');
+    // The demo logins are shared by everyone who tries the app.
+    if ([config.adminEmail, config.fanEmail].includes(user.email)) throw forbidden('Demo accounts cannot be deleted');
+    await users.remove(user.id);
+    res.json({ ok: true });
   });
 
   return r;

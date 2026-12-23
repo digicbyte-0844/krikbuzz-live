@@ -42,6 +42,18 @@ export function numbersIn(text) {
 }
 
 /**
+ * Names in an answer that the facts do not contain. A capital letter inside a
+ * sentence marks a name; the first word of a sentence always has one, so it
+ * is skipped.
+ */
+export function unknownNames(text, facts) {
+  const known = JSON.stringify(facts).toLowerCase();
+  return [...text.matchAll(/(^|[.!?:]\s+|)\b([A-Z][a-z]{2,})/g)]
+    .filter((m) => m.index > 0 && !m[1] && !known.includes(m[2].toLowerCase()))
+    .map((m) => m[2]);
+}
+
+/**
  * @returns {{ ok: boolean, unknown: string[] }}
  */
 export function checkGrounded(text, facts, extraText = '') {

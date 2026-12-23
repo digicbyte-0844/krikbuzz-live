@@ -40,6 +40,8 @@ import { authRoutes } from './routes/auth.js';
 import { matchRoutes } from './routes/matches.js';
 import { pushRoutes } from './routes/push.js';
 
+// Pages the web app knows (web/src/main.jsx). Anything else is a real 404.
+const PAGES = new Set(['/', '/privacy', '/terms']);
 const WEB_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
 
 export async function createServer(config) {
@@ -124,13 +126,17 @@ export async function createServer(config) {
   if (existsSync(WEB_DIST)) {
     app.use(express.static(WEB_DIST, { index: false, maxAge: '1h' }));
     app.use((req, res, next) => {
-      if (req.method !== 'GET' || req.path.startsWith('/api') || req.path === '/ws') return next();
-      res.set('Cache-Control', 'no-cache').sendFile(path.join(WEB_DIST, 'index.html'));
+      if (!['GET', 'HEAD'].includes(req.method) || req.path.startsWith('/api') || req.path === '/ws') return next();
+      const known = PAGES.has(req.path.replace(/(.)\/$/, '$1'));
+      res.status(known ? 200 : 404).set('Cache-Control', 'no-cache').sendFile(path.join(WEB_DIST, 'index.html'));
     });
   }
   app.use(errorHandler(log));
 
   const server = http.createServer(app);
+  // Caddy keeps idle connections for 2 minutes. If we closed them first, a
+  // request sent at that moment would fail, so we wait longer than it does.
+  server.keepAliveTimeout = 130_000;
   const hub = createHub({ server, balls, matches });
 
   // Every event (from this instance or, via Redis, from others) reaches local fans.
