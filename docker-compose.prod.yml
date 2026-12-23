@@ -1,0 +1,88 @@
+# Production stack for one small server (e.g. an Oracle Cloud Always Free VM).
+#
+#   internet -> Caddy (HTTPS, load balancing) -> app1 + app2 -> Postgres, Redis
+#
+# Only app1 bowls; app2 gets every ball through Redis pub/sub (G1).
+# Start it with deploy/setup.sh, which also creates .env.production.
+name: krikbuzz
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: '3' }
+
+services:
+  postgres:
+    <<: *common
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: krikbuzz
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/setup.sh first}
+      POSTGRES_DB: krikbuzz
+    volumes: ['pgdata:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U krikbuzz']
+      interval: 5s
+      retries: 20
+
+  redis:
+    <<: *common
+    image: redis:7-alpine
+    # Pub/sub and short rate-limit windows only: nothing worth writing to disk.
+    command: ['redis-server', '--save', '', '--appendonly', 'no']
+
+  app1:
+    <<: *common
+    image: krikbuzz-live
+    build: .
+    environment: &env
+      PORT: 8080
+      INSTANCE_ID: app1
+      RUN_SIMULATOR: 'true'
+      DATABASE_URL: postgres://krikbuzz:${POSTGRES_PASSWORD}@postgres:5432/krikbuzz
+      DATABASE_SSL: 'false'
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?run deploy/setup.sh first}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    healthcheck: &health
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:8080/api/health || exit 1']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app2:
+    <<: *common
+    image: krikbuzz-live
+    environment:
+      <<: *env
+      INSTANCE_ID: app2
+      RUN_SIMULATOR: 'false'
+    depends_on:
+      # app1 creates the schema on first boot, so wait for it.
+      app1: { condition: service_healthy }
+    healthcheck: *health
+
+  caddy:
+    <<: *common
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:?run deploy/setup.sh first}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    ports: ['80:80', '443:443']
+    depends_on:
+      app1: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  caddy_data:
