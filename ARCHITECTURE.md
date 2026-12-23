@@ -186,6 +186,7 @@ sequenceDiagram
 3. **Number grounding (the real guardrail).**
    - `grounding.js` extracts every number in the model's output and checks each one exists in the facts (or in the user's question).
    - If any number is unknown, the output is **discarded**.
+   - For "who has the most/best" questions, `findLeaders` works out everyone who shares the lead. An answer that leaves out a tied player is discarded too.
 4. **Deterministic fallback.** `answerFromRules` answers common questions (top scorer, wickets, run rate, required rate, sixes, a named player...) by reading the facts directly.
 5. **Refuse otherwise.**
    - Questions about the future or about things outside the match (weather, careers, other tournaments) are refused before the LLM is called.

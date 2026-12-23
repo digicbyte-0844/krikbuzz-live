@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkGrounded } from '../src/ai/grounding.js';
 import { keywordCheck, createModerator } from '../src/ai/moderation.js';
-import { answerFromRules, REFUSAL } from '../src/ai/ask.js';
+import { answerFromRules, createAsk, findLeaders, REFUSAL } from '../src/ai/ask.js';
 import { buildFacts } from '../src/ai/facts.js';
 import { generateCommentary, templateCommentary } from '../src/ai/commentary.js';
 import { deterministicSummary } from '../src/ai/summary.js';
@@ -73,6 +73,47 @@ test('every rule-based answer is grounded in the facts', () => {
     assert.ok(a, `answered: ${q}`);
     if (a !== REFUSAL) assert.equal(checkGrounded(a, facts, q).ok, true, `grounded: ${q} -> ${a}`);
   }
+});
+
+// Two bowlers from one team, one over each, both going for 6.
+function tiedGame() {
+  const over = (no, bowler, runs) =>
+    runs.map((batRuns, i) => ({
+      seq: (no - 1) * 6 + i + 1, matchId: 'demo', game: 1, innings: 1, over: no, ballInOver: i + 1,
+      battingTeam: 'Mumbai Mavericks', bowlingTeam: 'Chennai Chargers', batter: i % 2 ? 'Rohan Kulkarni' : 'Arjun Mehta',
+      nonStriker: 'Kabir Shetty', bowler, batRuns, extras: 0, extraType: null, isLegal: true, isWicket: false, wicketKind: null, dismissed: null,
+      score: { runs: 0, wickets: 0, overs: `${no - 1}.${i + 1}` }, event: null,
+    }));
+  return [...over(1, 'Nikhil Joshi', [1, 1, 1, 1, 1, 1]), ...over(2, 'Yash Gokhale', [2, 0, 2, 0, 0, 2]), ...over(3, 'Pranav Naik', [4, 4, 0, 0, 0, 2])];
+}
+
+test('a tie names every player who shares the lead', () => {
+  const facts = buildFacts(match, tiedGame());
+  assert.deepEqual(facts.mostEconomicalBowlers.map((b) => b.player), ['Nikhil Joshi', 'Yash Gokhale']);
+  const answer = answerFromRules('Which bowler has been most economical?', facts);
+  assert.match(answer, /level.*Nikhil Joshi.*Yash Gokhale/);
+  assert.doesNotMatch(answer, /Pranav/);
+  assert.deepEqual(findLeaders('who has the worst economy?', facts).names, ['Pranav Naik']);
+  assert.deepEqual(findLeaders('who hit the most fours?', facts).names, ['Arjun Mehta', 'Rohan Kulkarni']);
+  assert.deepEqual(findLeaders('most economical Chennai bowler', facts).names, ['Nikhil Joshi', 'Yash Gokhale']);
+  assert.equal(findLeaders('most economical Mumbai bowler', facts), null);
+  assert.equal(findLeaders('who has the second most runs?', facts), null);
+  assert.equal(findLeaders('what is the score?', facts), null);
+});
+
+test('an AI answer that leaves out a tied player is replaced from the data', async () => {
+  const balls = tiedGame();
+  const ask = (text) =>
+    createAsk({
+      llm: fakeLlm(text),
+      matches: { get: async () => match },
+      balls: { last: async () => balls.at(-1), ofGame: async () => balls },
+    }).answer('demo', 'Which bowler has been most economical?');
+  const partial = await ask('Nikhil Joshi.');
+  assert.equal(partial.source, 'data');
+  assert.match(partial.answer, /Yash Gokhale/);
+  const full = await ask('Nikhil Joshi and Yash Gokhale are level on 6.');
+  assert.equal(full.source, 'ai');
 });
 
 test('commentary falls back to a template when the LLM invents a number', async () => {

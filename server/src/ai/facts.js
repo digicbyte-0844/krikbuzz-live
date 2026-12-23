@@ -7,9 +7,17 @@ import { buildScorecard, liveSituation } from '../../../shared/cricket.js';
 
 const ordinal = (n) => (n === 1 ? '1st innings' : '2nd innings');
 
-function maxBy(list, key) {
+/** Everyone who shares the highest value, so a tie is never cut to one name. */
+export function maxBy(list, key) {
   const best = Math.max(0, ...list.map((x) => x[key]));
   return best > 0 ? list.filter((x) => x[key] === best) : [];
+}
+
+/** Everyone who shares the lowest economy, among bowlers with a legal ball. */
+export function mostEconomical(bowling) {
+  const bowled = bowling.filter((b) => b.overs !== '0.0');
+  const best = Math.min(...bowled.map((b) => b.economy));
+  return bowled.filter((b) => b.economy === best);
 }
 
 export function buildFacts(match, gameBalls) {
@@ -46,7 +54,6 @@ export function buildFacts(match, gameBalls) {
       });
     }
     const overEntries = Object.entries(inn.overRuns).map(([over, runs]) => ({ over: Number(over), runs }));
-    const costliest = overEntries.sort((a, b) => b.runs - a.runs)[0] ?? null;
     return {
       innings: label,
       battingTeam: inn.battingTeam,
@@ -64,7 +71,7 @@ export function buildFacts(match, gameBalls) {
       target: inn.target,
       complete: inn.complete,
       fallOfWickets: inn.fallOfWickets,
-      mostExpensiveOver: costliest,
+      mostExpensiveOvers: maxBy(overEntries, 'runs'),
     };
   });
 
@@ -88,6 +95,10 @@ export function buildFacts(match, gameBalls) {
     topScorers: maxBy(batting, 'runs').map(({ player, team, runs, balls }) => ({ player, team, runs, balls })),
     bestBowlers: maxBy(bowling, 'wickets').map(({ player, team, wickets, runs, overs }) => ({ player, team, wickets, runs, overs })),
     mostSixes: maxBy(batting, 'sixes').map(({ player, sixes }) => ({ player, sixes })),
+    mostFours: maxBy(batting, 'fours').map(({ player, fours }) => ({ player, fours })),
+    highestStrikeRate: maxBy(batting, 'strikeRate').map(({ player, strikeRate, runs, balls }) => ({ player, strikeRate, runs, balls })),
+    mostEconomicalBowlers: mostEconomical(bowling).map(({ player, team, economy, runs, overs }) => ({ player, team, economy, runs, overs })),
+    mostExpensiveBowlers: maxBy(bowling, 'economy').map(({ player, team, economy, runs, overs }) => ({ player, team, economy, runs, overs })),
     lastWicket: allWickets[allWickets.length - 1] ?? null,
     current:
       situation && !situation.gameComplete
