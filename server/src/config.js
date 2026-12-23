@@ -14,6 +14,19 @@ function int(value, fallback) {
   return Number.isFinite(n) ? n : fallback;
 }
 
+const GROQ_URL = 'https://api.groq.com/openai/v1';
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
+
+/** One route per model in a comma-separated list; none without a key. */
+function llmRoutes(apiKey, baseUrl, models) {
+  if (!apiKey) return [];
+  return models
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean)
+    .map((model) => ({ apiKey, baseUrl: baseUrl.replace(/\/$/, ''), model }));
+}
+
 export function loadConfig(overrides = {}) {
   const env = { ...process.env, ...overrides };
   const production = env.NODE_ENV === 'production';
@@ -44,10 +57,13 @@ export function loadConfig(overrides = {}) {
     oversPerInnings: Math.min(20, Math.max(1, int(env.OVERS_PER_INNINGS, 5))),
 
     llm: {
-      apiKey: env.LLM_API_KEY || '',
-      baseUrl: (env.LLM_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, ''),
-      model: env.LLM_MODEL || 'llama-3.1-8b-instant',
+      // Tried in order: every main model, then the backup provider.
+      routes: [
+        ...llmRoutes(env.LLM_API_KEY, env.LLM_BASE_URL || GROQ_URL, env.LLM_MODEL || 'openai/gpt-oss-20b,openai/gpt-oss-120b'),
+        ...llmRoutes(env.LLM_FALLBACK_API_KEY, env.LLM_FALLBACK_BASE_URL || GEMINI_URL, env.LLM_FALLBACK_MODEL || 'gemini-flash-lite-latest'),
+      ],
       timeoutMs: int(env.LLM_TIMEOUT_MS, 4000),
+      dailyCalls: Math.max(20, int(env.LLM_DAILY_CALLS, 200)),
     },
 
     vapid: {

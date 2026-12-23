@@ -102,3 +102,11 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   subscription JSONB NOT NULL,
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- AI-written commentary lines with {batter} / {bowler} placeholders (ai/lineBank.js)
+CREATE TABLE IF NOT EXISTS commentary_lines (
+  id         SERIAL PRIMARY KEY,
+  kind       TEXT NOT NULL,
+  text       TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

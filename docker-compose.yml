@@ -31,6 +31,10 @@ services:
       JWT_SECRET: local-compose-secret-change-me
       RUN_SIMULATOR: 'true'
       LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_FALLBACK_API_KEY: ${LLM_FALLBACK_API_KEY:-}
+      LLM_FALLBACK_BASE_URL: ${LLM_FALLBACK_BASE_URL:-}
+      LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
+      LLM_DAILY_CALLS: ${LLM_DAILY_CALLS:-}
     depends_on:
       postgres:
         condition: service_healthy

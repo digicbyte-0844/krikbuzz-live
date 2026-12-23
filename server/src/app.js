@@ -29,6 +29,7 @@ import { createChatService } from './services/chat.js';
 import { createLocalBus, createRedisBus } from './realtime/bus.js';
 import { createHub } from './realtime/hub.js';
 import { createLlm } from './ai/llm.js';
+import { createLineBank } from './ai/lineBank.js';
 import { createCommentator } from './ai/commentary.js';
 import { createModerator } from './ai/moderation.js';
 import { createAsk } from './ai/ask.js';
@@ -46,7 +47,7 @@ export async function createServer(config) {
   const db = await createDb(config);
   const bus = config.redisUrl ? await createRedisBus(config.redisUrl) : createLocalBus();
   const limiter = bus.redis ? createRedisLimiter(bus.redis) : createMemoryLimiter();
-  const llm = createLlm(config.llm);
+  const llm = createLlm(config.llm, limiter);
 
   // ---- domain services ----
   const users = createUserService(db);
@@ -57,7 +58,8 @@ export async function createServer(config) {
   const push = createPush({ config, db });
 
   // ---- AI ----
-  const commentator = createCommentator({ llm, balls, bus });
+  const lineBank = createLineBank({ db, llm });
+  const commentator = createCommentator({ llm, balls, bus, lineBank });
   const moderator = createModerator(llm);
   const ask = createAsk({ llm, matches, balls });
   const summarizer = createSummarizer({ db, llm, balls, bus });
@@ -106,7 +108,7 @@ export async function createServer(config) {
       ws: hub.stats(),
       bus: bus.kind,
       db: db.kind,
-      llm: { enabled: llm.enabled, model: llm.model, ...llm.stats },
+      llm: { enabled: llm.enabled, models: llm.models, ...llm.stats },
       commentaryBacklog: commentator.backlog,
       simulator: getSimulator(DEMO_MATCH_ID)?.status() ?? { runningHere: false },
     }),
@@ -137,6 +139,12 @@ export async function createServer(config) {
     hub.broadcast(matchId, msg);
   });
 
+  // Tell every instance that this one has fans, so AI calls are worth making.
+  const presence = setInterval(() => {
+    for (const matchId of Object.keys(hub.stats().perMatch)) bus.markWatched(matchId).catch(() => {});
+  }, 5_000);
+  presence.unref();
+
   return {
     app,
     server,
@@ -149,6 +157,7 @@ export async function createServer(config) {
       return actual;
     },
     async close() {
+      clearInterval(presence);
       for (const sim of simulators.values()) await sim.stop();
       await hub.close();
       await new Promise((resolve) => server.close(resolve));

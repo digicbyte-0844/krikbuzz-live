@@ -139,15 +139,21 @@ describe('predictions and leaderboard (M4)', () => {
 
   test('predictions are scored after the over (10 exact, 3 adjacent) and the leaderboard updates', async () => {
     const fans = await Promise.all(['0-5', '6-10', '11+'].map((b) => t.signup(`Bucket ${b}`)));
-    const summary = (await t.api('GET', '/api/matches/demo')).body;
-    const target = summary.nextPrediction;
     const buckets = ['0-5', '6-10', '11+'];
-    for (let i = 0; i < 3; i += 1) {
-      const r = await t.api('POST', '/api/matches/demo/predictions', { body: { ...target, bucket: buckets[i] }, token: fans[i].token });
-      assert.equal(r.status, 201);
+    // An innings can end before the predicted over is bowled (all out, or a
+    // successful chase); those predictions are void, so predict the next one.
+    let target;
+    for (let attempt = 0, finished = null; !finished; attempt += 1) {
+      assert.ok(attempt < 10, 'some predicted over gets bowled');
+      target = (await t.api('GET', '/api/matches/demo')).body.nextPrediction;
+      for (let i = 0; i < 3; i += 1) {
+        const r = await t.api('POST', '/api/matches/demo/predictions', { body: { ...target, bucket: buckets[i] }, token: fans[i].token });
+        assert.equal(r.status, 201);
+      }
+      const isTarget = (b) => b.innings === target.innings && b.over === target.over;
+      const last = await t.bowlUntil((b) => (isTarget(b) && b.event !== null) || b.innings > target.innings);
+      if (isTarget(last)) finished = last;
     }
-    // Bowl until that over is finished.
-    await t.bowlUntil((b) => b.innings === target.innings && b.over === target.over && b.event !== null);
     const points = [];
     for (const f of fans) {
       const mine = (await t.api('GET', '/api/matches/demo/predictions/me', { token: f.token })).body.predictions;

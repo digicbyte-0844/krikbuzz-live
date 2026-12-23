@@ -13,25 +13,25 @@
 import { HttpError } from './errors.js';
 
 export function createMemoryLimiter() {
-  const hits = new Map(); // key -> timestamps[]
+  const hits = new Map(); // key -> { list: timestamps[], windowMs }
 
   // Drop idle keys so memory does not grow forever.
   const sweep = setInterval(() => {
     const now = Date.now();
-    for (const [key, list] of hits) if (!list.length || now - list[list.length - 1] > 120_000) hits.delete(key);
+    for (const [key, { list, windowMs }] of hits) if (!list.length || now - list[list.length - 1] > windowMs) hits.delete(key);
   }, 60_000);
   sweep.unref();
 
   return {
     async hit(key, max, windowMs) {
       const now = Date.now();
-      const list = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
+      const list = (hits.get(key)?.list ?? []).filter((t) => now - t < windowMs);
       if (list.length >= max) {
-        hits.set(key, list);
+        hits.set(key, { list, windowMs });
         return { allowed: false, retryAfterMs: windowMs - (now - list[0]) };
       }
       list.push(now);
-      hits.set(key, list);
+      hits.set(key, { list, windowMs });
       return { allowed: true, remaining: max - list.length };
     },
     close() {

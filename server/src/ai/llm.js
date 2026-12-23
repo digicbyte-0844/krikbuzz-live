@@ -1,36 +1,55 @@
 /**
- * Minimal client for any OpenAI-compatible chat completions API (Groq,
- * OpenRouter, Gemini's OpenAI endpoint, a local Ollama...). Plain fetch, no SDK.
+ * Minimal client for OpenAI-compatible chat completions APIs (Groq, Gemini's
+ * OpenAI endpoint, OpenRouter, a local Ollama...). Plain fetch, no SDK.
  *
- * It never throws and never hangs: every call has a timeout, and after a
- * rate limit or server error a short circuit breaker skips the LLM entirely.
- * A `null` result tells the caller to use its deterministic fallback, so the
- * product keeps working when the AI provider is slow, down or out of quota.
+ * It never throws and never hangs. A `null` result tells the caller to use its
+ * deterministic fallback, so the product keeps working when the AI provider is
+ * slow, down or out of quota. Three things protect a small free quota:
+ *
+ * - Daily caps per purpose, shared by all instances, so busy chat moderation
+ *   cannot use up the calls that "Ask the match" needs.
+ * - A list of routes (provider + model), tried in order. Quotas are often per
+ *   model, so the next route can still answer when the first one is used up.
+ * - A circuit breaker per route that skips it for a while after an error.
  */
 import { log } from '../logger.js';
 
-export function createLlm({ apiKey, baseUrl, model, timeoutMs }) {
-  let openUntil = 0; // circuit breaker: skip calls until this time
-  const stats = { calls: 0, ok: 0, failed: 0, skipped: 0 };
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-  async function complete({ system, user, maxTokens = 120, temperature = 0.3, json = false }) {
-    if (!apiKey) return null;
-    if (Date.now() < openUntil) {
-      stats.skipped += 1;
-      return null;
-    }
-    stats.calls += 1;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+/** How the daily call allowance is shared out. */
+const SHARES = { ask: 0.4, moderation: 0.35, summary: 0.1, commentary: 0.1, lines: 0.05 };
+
+/** Models that think before answering need room for it, and should think little. */
+const isReasoningModel = (model) => /gpt-oss|gemini/i.test(model);
+
+export function createLlm({ routes = [], timeoutMs = 4000, dailyCalls = 200 }, limiter = null) {
+  const stats = { calls: 0, ok: 0, failed: 0, skipped: 0 };
+  const chain = routes.map((r) => ({ ...r, openUntil: 0 }));
+
+  async function withinCap(purpose) {
+    if (!limiter) return true;
+    const cap = Math.max(1, Math.floor(dailyCalls * (SHARES[purpose] ?? 0.05)));
     try {
-      const res = await fetch(`${baseUrl}/chat/completions`, {
+      return (await limiter.hit(`llm:${purpose}`, cap, DAY_MS)).allowed;
+    } catch {
+      return false; // cannot count the call, so do not spend it
+    }
+  }
+
+  /** One attempt on one route. Returns the text, or null after opening the breaker. */
+  async function attempt(route, { system, user, maxTokens, temperature, json, timeout }) {
+    const reasoning = isReasoningModel(route.model);
+    stats.calls += 1;
+    try {
+      const res = await fetch(`${route.baseUrl}/chat/completions`, {
         method: 'POST',
-        signal: controller.signal,
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(timeout),
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${route.apiKey}` },
         body: JSON.stringify({
-          model,
+          model: route.model,
           temperature,
-          max_tokens: maxTokens,
+          max_tokens: maxTokens + (reasoning ? 500 : 0),
+          ...(reasoning ? { reasoning_effort: 'low' } : {}),
           messages: [
             { role: 'system', content: system },
             { role: 'user', content: user },
@@ -39,14 +58,16 @@ export function createLlm({ apiKey, baseUrl, model, timeoutMs }) {
         }),
       });
       if (!res.ok) {
-        const retryAfter = Number(res.headers.get('retry-after')) || 0;
-        if (res.status === 429 || res.status >= 500) openUntil = Date.now() + Math.max(retryAfter * 1000, 15_000);
+        const retryAfterMs = (Number(res.headers.get('retry-after')) || 0) * 1000;
+        // Wrong key or a retired model will not fix itself in seconds.
+        const pause = [401, 403, 404].includes(res.status) ? 10 * 60_000 : res.status === 400 ? 0 : 15_000;
+        route.openUntil = Date.now() + Math.max(retryAfterMs, pause);
         stats.failed += 1;
-        log.warn('llm http error', { status: res.status });
+        log.warn('llm http error', { model: route.model, status: res.status });
         return null;
       }
       const data = await res.json();
-      const text = data?.choices?.[0]?.message?.content?.trim();
+      const text = data?.choices?.[0]?.message?.content?.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
       if (!text) {
         stats.failed += 1;
         return null;
@@ -55,13 +76,24 @@ export function createLlm({ apiKey, baseUrl, model, timeoutMs }) {
       return text;
     } catch (err) {
       stats.failed += 1;
-      openUntil = Date.now() + 5_000;
-      log.warn('llm call failed', { err: err.name === 'AbortError' ? 'timeout' : err.message });
+      route.openUntil = Date.now() + 5_000;
+      log.warn('llm call failed', { model: route.model, err: err.name === 'TimeoutError' ? 'timeout' : err.message });
       return null;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
-  return { enabled: Boolean(apiKey), model, complete, stats };
+  async function complete({ purpose, system, user, maxTokens = 120, temperature = 0.3, json = false, timeout = timeoutMs }) {
+    const open = chain.filter((r) => Date.now() >= r.openUntil);
+    if (!open.length || !(await withinCap(purpose))) {
+      if (chain.length) stats.skipped += 1;
+      return null;
+    }
+    for (const route of open) {
+      const text = await attempt(route, { system, user, maxTokens, temperature, json, timeout });
+      if (text) return text;
+    }
+    return null;
+  }
+
+  return { enabled: chain.length > 0, models: chain.map((r) => r.model), complete, stats };
 }

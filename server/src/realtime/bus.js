@@ -10,18 +10,30 @@
  * Two channels:
  *   events  - { matchId, msg } to broadcast to fans of a match
  *   control - admin commands for whichever instance runs the simulator
+ *
+ * It also answers "is anyone watching?" across all instances (markWatched /
+ * isWatched), so AI calls are not spent on an empty stadium.
  */
 import { EventEmitter } from 'node:events';
 import { log } from '../logger.js';
 
 const EVENTS = 'krikbuzz:events';
 const CONTROL = 'krikbuzz:control';
+const WATCHED_SECONDS = 30;
+const watchedKey = (matchId) => `krikbuzz:watched:${matchId}`;
 
 export function createLocalBus() {
   const emitter = new EventEmitter();
   emitter.setMaxListeners(0);
+  const watched = new Map(); // matchId -> last time a fan was connected
   return {
     kind: 'local',
+    async markWatched(matchId) {
+      watched.set(matchId, Date.now());
+    },
+    async isWatched(matchId) {
+      return Date.now() - (watched.get(matchId) ?? 0) < WATCHED_SECONDS * 1000;
+    },
     async publish(matchId, msg) {
       emitter.emit(EVENTS, { matchId, msg });
     },
@@ -57,6 +69,8 @@ export async function createRedisBus(redisUrl) {
   return {
     kind: 'redis',
     redis: pub,
+    markWatched: (matchId) => pub.set(watchedKey(matchId), '1', 'EX', WATCHED_SECONDS),
+    isWatched: async (matchId) => (await pub.exists(watchedKey(matchId))) === 1,
     publish: (matchId, msg) => pub.publish(EVENTS, JSON.stringify({ matchId, msg })),
     publishControl: (cmd) => pub.publish(CONTROL, JSON.stringify(cmd)),
     onEvent: (fn) => emitter.on(EVENTS, fn),

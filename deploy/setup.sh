@@ -41,6 +41,7 @@ POSTGRES_PASSWORD=$(openssl rand -hex 24)
 JWT_SECRET=$(openssl rand -hex 32)
 # Optional. Edit, then run: bash deploy/setup.sh.
 LLM_API_KEY=
+LLM_FALLBACK_API_KEY=
 VAPID_PUBLIC_KEY=
 VAPID_PRIVATE_KEY=
 ENV

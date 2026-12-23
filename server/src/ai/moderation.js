@@ -63,7 +63,7 @@ export function createModerator(llm) {
       const kw = keywordCheck(text);
       if (!kw.allowed) return { ...kw, source: 'keywords' };
 
-      const raw = await llm.complete({ system: SYSTEM_PROMPT, user: text, maxTokens: 40, temperature: 0, json: true });
+      const raw = await llm.complete({ purpose: 'moderation', system: SYSTEM_PROMPT, user: text, maxTokens: 40, temperature: 0, json: true });
       if (raw) {
         try {
           const verdict = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));

@@ -19,9 +19,9 @@ flowchart LR
     BUS[(Event bus)]
   end
 
-  PG[(Postgres<br/>users · balls · predictions · chat)]
+  PG[(Postgres<br/>users · balls · predictions<br/>chat · commentary lines)]
   REDIS[(Redis pub/sub<br/>optional, G1)]
-  LLM[[LLM<br/>Groq / any OpenAI-compatible]]
+  LLM[[LLM<br/>Groq, then a second provider]]
 
   UI -- HTTPS --> API
   UI <-- WebSocket --> HUB
@@ -47,7 +47,7 @@ One deployable process serves the API, the WebSocket hub and the built React app
 | `server/src/simulator/runner.js` | One DB transaction per ball, then publish, then async AI |
 | `server/src/realtime/` | `bus.js` (local or Redis), `hub.js` (rooms, fan-out, replay) |
 | `server/src/services/` | Data access: users, balls, matches, predictions, chat |
-| `server/src/ai/` | `llm.js` client, `grounding.js` guardrail, `commentary.js`, `ask.js` + `facts.js`, `moderation.js`, `summary.js` |
+| `server/src/ai/` | `llm.js` client, `grounding.js` guardrail, `commentary.js` + `lineBank.js`, `ask.js` + `facts.js`, `moderation.js`, `summary.js` |
 | `server/src/routes/` | HTTP contract (auth, matches, push) |
 | `server/src/app.js` | Composition root: builds and wires every service |
 | `web/src/hooks/useMatch.js` | Client: summary load, WebSocket, reconnect with `since` |
@@ -98,6 +98,10 @@ erDiagram
                   text match_id
                   int user_id
                   text text }
+  commentary_lines { serial id PK
+                     text kind "dot | four | wicket | ..."
+                     text text "with placeholders"
+                     timestamptz created_at }
   innings_summaries { text match_id PK
                       int innings PK
                       jsonb summary }
@@ -189,7 +193,15 @@ sequenceDiagram
 
 Every response says where the answer came from (`source: ai | data | refusal`), and the UI shows it as a badge.
 
-Commentary uses the same grounding check and falls back to a template line. Generation is asynchronous and never blocks the feed. When the LLM is slow, a backlog of more than two balls gets template lines immediately, so commentary never falls behind play. A circuit breaker skips the LLM for 15 s after a 429 or 5xx.
+**Commentary.** The match bowls about 34,500 balls a day; a free LLM key allows a few hundred calls. So the LLM writes *lines*, not balls:
+
+- One call returns about ten lines for one kind of ball. A line may contain placeholders such as the batter's name, but no digits, so it cannot carry a wrong number. `lineBank.js` rejects any line that breaks this and fills the rest from the ball.
+- A wicket while someone is watching gets its own live call, checked by the same number grounding as Ask.
+- If neither is available, a template line is used. Generation is asynchronous and never blocks the feed.
+
+The cost: lines repeat over a long session, and an ordinary ball's line knows the ball but not the wider story of the match. With a paid key, one call per ball would be the better choice.
+
+**Quota.** `llm.js` gives each feature a share of `LLM_DAILY_CALLS`, so chat moderation can't starve Ask. Models are tried in order, each with its own circuit breaker that respects `Retry-After`.
 
 Moderation has two layers:
 1. A normalised keyword filter (leetspeak, repeated letters, spaced-out letters, English and Hindi/Telugu abuse). It is instant and free.
@@ -234,8 +246,8 @@ In the order they would fail, with the fix for each:
    - `SUM(points) GROUP BY user` over all predictions, run after every over.
    - **Fix:** a Redis sorted set (`ZINCRBY` when scoring, `ZREVRANGE` to read) or a materialised `user_points` table.
 6. **LLM cost and rate limits.**
-   - Commentary is one call per ball whatever the audience size, so it scales fine.
-   - Moderation and Ask scale with fans. Keyword-first filtering, rate limits and the circuit breaker cap the damage.
+   - Commentary costs the same whatever the audience size, so it scales fine.
+   - Moderation and Ask scale with fans. Keyword-first filtering, rate limits, daily caps and the circuit breaker limit the damage. When a cap is reached, Ask uses its rules and moderation its keyword list.
    - **Fix:** cache Ask answers per `(question, lastSeq)`.
 
 What does **not** break: the simulator (one write per 2.5 s), ball fan-out bandwidth (~600 bytes × 100k = 60 MB per ball across the fleet, fine when split over instances), and the summary endpoint (cached per ball).

@@ -16,6 +16,7 @@ export async function startTestServer(overrides = {}) {
     DATABASE_URL: '',
     REDIS_URL: '',
     LLM_API_KEY: '',
+    LLM_FALLBACK_API_KEY: '',
     VAPID_PUBLIC_KEY: '',
     VAPID_PRIVATE_KEY: '',
     RUN_SIMULATOR: 'true',

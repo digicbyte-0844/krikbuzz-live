@@ -137,6 +137,7 @@ export function createAsk({ llm, matches, balls }) {
       if (OUT_OF_SCOPE_RE.test(question)) return { answer: REFUSAL, source: 'refusal', ...meta };
 
       const raw = await llm.complete({
+        purpose: 'ask',
         system: SYSTEM_PROMPT,
         user: `FACTS:\n${JSON.stringify(facts)}\n\nQUESTION: ${question}`,
         maxTokens: 120,

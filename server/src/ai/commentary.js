@@ -6,10 +6,13 @@
  * publishes a separate { type: "commentary", seq, text } event that the
  * client attaches to the ball it already shows.
  *
- * - Input to the model is ONLY this ball's data (no history, no names
- *   beyond the ball), so the line cannot drift into made-up context.
- * - Output is checked by checkGrounded(); a line with an unknown number is
- *   discarded for a template line.
+ * Where the line comes from, best first:
+ * 1. Wickets, while fans are watching: a fresh line from the model, which sees
+ *    ONLY this ball's data. checkGrounded() discards a line with an unknown
+ *    number. Limited by a daily cap (see llm.js).
+ * 2. Every other ball: an AI-written line from the bank, with the names filled
+ *    in from the ball (see lineBank.js).
+ * 3. A template, when there is no AI line.
  * - If the queue backs up (slow or rate-limited LLM), older balls get an
  *   instant template line so commentary never falls behind the play.
  */
@@ -81,7 +84,7 @@ function ballFacts(ball) {
 
 export async function generateCommentary(llm, ball) {
   const facts = ballFacts(ball);
-  const text = await llm.complete({ system: SYSTEM_PROMPT, user: JSON.stringify(facts), maxTokens: 60, temperature: 0.8 });
+  const text = await llm.complete({ purpose: 'commentary', system: SYSTEM_PROMPT, user: JSON.stringify(facts), maxTokens: 60, temperature: 0.8 });
   if (text) {
     const line = text.replace(/["“”]/g, '').split('\n')[0].trim();
     if (line && line.length <= 200 && checkGrounded(line, facts).ok) return { text: line, source: 'ai' };
@@ -89,7 +92,7 @@ export async function generateCommentary(llm, ball) {
   return { text: templateCommentary(ball), source: 'template' };
 }
 
-export function createCommentator({ llm, balls, bus }) {
+export function createCommentator({ llm, balls, bus, lineBank }) {
   const queue = [];
   let working = false;
 
@@ -104,6 +107,17 @@ export function createCommentator({ llm, balls, bus }) {
     });
   }
 
+  async function lineFor(ball) {
+    const watched = llm.enabled && (await bus.isWatched(ball.matchId));
+    lineBank.maybeRefresh(watched); // in the background, never awaited
+    if (watched && ball.isWicket) {
+      const live = await generateCommentary(llm, ball);
+      if (live.source === 'ai') return live;
+    }
+    const text = await lineBank.lineFor(ball);
+    return text ? { text, source: 'ai' } : { text: templateCommentary(ball), source: 'template' };
+  }
+
   async function work() {
     if (working) return;
     working = true;
@@ -115,7 +129,7 @@ export function createCommentator({ llm, balls, bus }) {
           await finish(stale, { text: templateCommentary(stale), source: 'template' });
         }
         const ball = queue.shift();
-        const result = await generateCommentary(llm, ball);
+        const result = await lineFor(ball);
         await finish(ball, result);
       }
     } catch (err) {

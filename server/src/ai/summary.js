@@ -26,7 +26,7 @@ export function deterministicSummary(innBalls) {
 
   const highlights = [
     topBat
-      ? `${topBat.name} top-scored with ${topBat.runs} off ${topBat.balls} balls (${topBat.fours} fours, ${topBat.sixes} sixes).`
+      ? `${topBat.name} top-scored with ${topBat.runs} off ${topBat.balls} balls (${topBat.fours} four${topBat.fours === 1 ? '' : 's'}, ${topBat.sixes} six${topBat.sixes === 1 ? '' : 'es'}).`
       : 'No batter got going.',
     topBowl
       ? `${topBowl.name} led the attack with ${topBowl.wickets}/${topBowl.runs} in ${topBowl.overs} overs.`
@@ -57,7 +57,10 @@ export function createSummarizer({ db, llm, balls, bus }) {
         if (!base) return null;
 
         let summary = { ...base, source: 'template' };
-        const raw = await llm.complete({ system: SYSTEM_PROMPT, user: JSON.stringify(base), maxTokens: 220, temperature: 0.6, json: true });
+        // Spend an AI call only when somebody is there to read the summary.
+        const raw = (await bus.isWatched(matchId))
+          ? await llm.complete({ purpose: 'summary', system: SYSTEM_PROMPT, user: JSON.stringify(base), maxTokens: 220, temperature: 0.6, json: true })
+          : null;
         if (raw) {
           try {
             const ai = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
