@@ -93,8 +93,8 @@ export function Privacy() {
               Turning alerts off deletes it.
             </li>
             <li>
-              <strong>Your IP address:</strong> used for about a minute to stop too many requests. We do not save it in our
-              database.
+              <strong>Your IP address:</strong> used for about a minute to stop too many requests. It is not in our
+              database, but the server's error log can include it if a request fails.
             </li>
           </ul>
         </section>
