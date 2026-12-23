@@ -138,6 +138,19 @@ export function createLineBank({ db, llm }) {
     }
   }
 
+  /** Read the saved lines once. False when the database could not be read. */
+  function ensureLoaded() {
+    loaded ??= load().then(
+      () => true,
+      (err) => {
+        loaded = null;
+        log.warn('could not load commentary lines', { err: err.message });
+        return false;
+      },
+    );
+    return loaded;
+  }
+
   /** Ask the model for a fresh set and keep only the safe lines. */
   async function refresh() {
     const raw = await llm.complete({
@@ -175,11 +188,7 @@ export function createLineBank({ db, llm }) {
   return {
     /** An AI-written line for this ball, or null when there is none. */
     async lineFor(ball) {
-      loaded ??= load().catch((err) => {
-        loaded = null;
-        log.warn('could not load commentary lines', { err: err.message });
-      });
-      await loaded;
+      await ensureLoaded();
       const list = lines.get(kindOf(ball));
       if (!list?.length) return null;
       const kind = kindOf(ball);
@@ -193,9 +202,10 @@ export function createLineBank({ db, llm }) {
 
     /** Refresh in the background when due. Never throws. */
     async maybeRefresh(watched) {
+      if (!llm.enabled || !(await ensureLoaded())) return; // after a restart, reuse the saved lines
       const now = Date.now();
       const due = !lines.size || (watched && now - writtenAt > REFRESH_MS);
-      if (!llm.enabled || refreshing || !due || now < retryAt) return;
+      if (refreshing || !due || now < retryAt) return;
       refreshing = true;
       let ok = false;
       try {

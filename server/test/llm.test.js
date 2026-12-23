@@ -137,8 +137,8 @@ test('line bank: one call covers many balls, unsafe lines are dropped, a restart
     assert.equal(calls.length, 1, 'fresh lines are not requested again');
 
     const restarted = createLineBank({ db, llm });
+    await restarted.maybeRefresh(true); // the commentator asks for this before the first line
     assert.ok(await restarted.lineFor(ball()));
-    await restarted.maybeRefresh(true);
     assert.equal(calls.length, 1, 'lines are loaded from the database');
   } finally {
     await db.close();
