@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { api, MATCH_ID } from '../lib/api.js';
+import { Icon } from './Icon.jsx';
 import { InlineError } from './States.jsx';
 
 const SUGGESTIONS = [
@@ -16,7 +17,7 @@ const SUGGESTIONS = [
 ];
 
 const SOURCE = {
-  ai: { label: 'AI · grounded', cls: 'badge-ai' },
+  ai: { label: 'AI, checked against the data', cls: 'badge-ai' },
   data: { label: 'From match data', cls: 'badge-data' },
   refusal: { label: "Can't answer", cls: 'badge-refusal' },
 };
@@ -66,7 +67,8 @@ export function Ask() {
       setQuestion(said);
       ask(said);
     };
-    rec.onerror = (e) => setError(e.error === 'not-allowed' ? 'Microphone permission was denied.' : 'Could not hear that. Try again.');
+    rec.onerror = (e) =>
+      setError(e.error === 'not-allowed' ? 'Microphone permission was denied.' : 'Could not hear that. Try again.');
     rec.onend = () => setListening(false);
     recRef.current = rec;
     setListening(true);
@@ -104,7 +106,7 @@ export function Ask() {
               aria-pressed={listening}
               title="Ask with your voice"
             >
-              <span aria-hidden="true">🎙️</span>
+              <Icon name="mic" />
               <span className="visually-hidden">{listening ? 'Stop listening' : 'Ask with voice'}</span>
             </button>
           )}

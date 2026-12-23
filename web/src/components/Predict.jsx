@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BUCKETS, pointsFor } from '@shared/cricket.js';
 import { api, MATCH_ID } from '../lib/api.js';
 import { useAuth } from '../hooks/useAuth.jsx';
+import { Icon } from './Icon.jsx';
 import { EmptyState, InlineError } from './States.jsx';
 
 const BUCKET_HINT = { '0-5': 'Tight over', '6-10': 'Par over', '11+': 'Big over' };
@@ -93,8 +94,8 @@ export function Predict({ nextPrediction, balls, leaderboard, lastOverResult }) 
           <>
             <p className="predict-target">
               <span className="num">Over {target.over}</span>
-              {team && <span className="muted"> · {team} batting</span>}
-              <span className="muted"> · {target.innings % 2 === 1 ? '1st' : '2nd'} innings</span>
+              {team && <span className="muted"> {team} batting,</span>}
+              <span className="muted"> {target.innings % 2 === 1 ? '1st' : '2nd'} innings</span>
             </p>
             {!user ? (
               <div className="signin-prompt">
@@ -105,7 +106,10 @@ export function Predict({ nextPrediction, balls, leaderboard, lastOverResult }) 
               </div>
             ) : existing ? (
               <p className="locked-in" role="status">
-                ✅ Locked in: <strong>{existing.bucket}</strong> runs. Locks when the over starts; scored when it ends.
+                <Icon name="check" />
+                <span>
+                  You called <strong>{existing.bucket}</strong> runs. It is scored when the over ends.
+                </span>
               </p>
             ) : (
               <form onSubmit={submit}>
@@ -139,7 +143,7 @@ export function Predict({ nextPrediction, balls, leaderboard, lastOverResult }) 
             {mine.slice(0, 6).map((p) => (
               <li key={p.id} className="pick">
                 <span>
-                  Over {p.over} <span className="muted">· {p.innings % 2 === 1 ? '1st' : '2nd'} inn</span>
+                  Over {p.over} <span className="muted">{p.innings % 2 === 1 ? '1st' : '2nd'} inn</span>
                 </span>
                 <span className="num">{p.bucket}</span>
                 <span className={`chip chip-${p.status === 'scored' ? (p.points ? 'win' : 'loss') : p.status}`}>
@@ -153,10 +157,12 @@ export function Predict({ nextPrediction, balls, leaderboard, lastOverResult }) 
 
       <section className="card" aria-labelledby="lb-title">
         <h2 id="lb-title" className="card-title">
-          Leaderboard {myRow && <span className="muted">· you're #{myRow.rank}</span>}
+          Leaderboard {myRow && <span className="muted">You are number {myRow.rank}</span>}
         </h2>
         {leaderboard.length === 0 ? (
-          <EmptyState icon="🏆" title="No scores yet">Points appear after the first predicted over ends.</EmptyState>
+          <EmptyState icon="trophy" title="No scores yet">
+            Points appear after the first predicted over ends.
+          </EmptyState>
         ) : (
           <ol className="leaderboard">
             {leaderboard.map((r) => (
@@ -164,7 +170,7 @@ export function Predict({ nextPrediction, balls, leaderboard, lastOverResult }) 
                 <span className={`lb-rank rank-${r.rank}`}>{r.rank}</span>
                 <span className="lb-name">{r.name}</span>
                 <span className="lb-exact muted" title="Exact predictions">
-                  🎯 {r.exact}
+                  {r.exact} exact
                 </span>
                 <span className="lb-points num">{r.points}</span>
               </li>

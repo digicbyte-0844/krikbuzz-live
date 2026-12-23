@@ -1,4 +1,5 @@
 /** Loading, empty and error states shared by every panel. */
+import { Icon } from './Icon.jsx';
 
 export function Skeleton({ lines = 3, className = '' }) {
   return (
@@ -19,10 +20,10 @@ export function LoadingPanel({ label = 'Loading' }) {
   );
 }
 
-export function EmptyState({ icon = '🏏', title, children, action }) {
+export function EmptyState({ icon = 'live', title, children, action }) {
   return (
     <div className="empty-state">
-      <div className="empty-icon" aria-hidden="true">{icon}</div>
+      <Icon name={icon} size={36} />
       <p className="empty-title">{title}</p>
       {children && <p className="empty-text">{children}</p>}
       {action}
@@ -33,7 +34,7 @@ export function EmptyState({ icon = '🏏', title, children, action }) {
 export function ErrorState({ title = 'Something went wrong', message, onRetry }) {
   return (
     <div className="error-state" role="alert">
-      <div className="empty-icon" aria-hidden="true">⚠️</div>
+      <Icon name="alert" size={36} />
       <p className="empty-title">{title}</p>
       {message && <p className="empty-text">{message}</p>}
       {onRetry && (

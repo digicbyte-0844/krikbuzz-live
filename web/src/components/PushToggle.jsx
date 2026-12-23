@@ -1,5 +1,6 @@
 /** Bonus: wicket alerts through Web Push. Hidden when the server or browser can't do push. */
 import { useEffect, useState } from 'react';
+import { Icon } from './Icon.jsx';
 import { api, MATCH_ID } from '../lib/api.js';
 
 function urlBase64ToUint8Array(base64) {
@@ -58,7 +59,7 @@ export function PushToggle() {
       disabled={busy}
       title={on ? 'Wicket alerts on' : 'Get wicket alerts'}
     >
-      <span aria-hidden="true">{on ? '🔔' : '🔕'}</span>
+      <Icon name={on ? 'bell' : 'bellOff'} />
       <span className="visually-hidden">Wicket alerts</span>
     </button>
   );

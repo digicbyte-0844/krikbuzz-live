@@ -13,7 +13,7 @@ function OverSummary({ ball, balls }) {
         {ball.event === 'game_end' ? 'Game over' : ball.event === 'innings_end' ? 'Innings over' : `End of over ${ball.over}`}
       </span>
       <span className="num">
-        {runs} runs · {ball.battingTeam.split(' ')[0]} {ball.score.runs}/{ball.score.wickets}
+        {runs} runs, {ball.battingTeam.split(' ')[0]} {ball.score.runs}/{ball.score.wickets}
       </span>
     </li>
   );
@@ -36,7 +36,7 @@ export function BallFeed({ balls, summaries }) {
             <p className="summary-kicker">
               {s.inningsOfGame} summary {s.source === 'ai' && <span className="badge badge-ai">AI</span>}
             </p>
-            <h3 className="summary-headline">{s.headline}</h3>
+            <h2 className="summary-headline">{s.headline}</h2>
             <ol className="summary-list">
               {s.highlights.map((h) => (
                 <li key={h}>{h}</li>
@@ -63,18 +63,24 @@ function FeedItem({ ball, balls }) {
   return (
     <>
       {ball.event && <OverSummary ball={ball} balls={balls} />}
-      <li className={`feed-item ${ball.isWicket ? 'is-wicket' : ''}`}>
+      <li className={`feed-item ${ball.isWicket ? 'is-wicket' : ball.batRuns >= 4 ? 'is-boundary' : ''}`}>
         <span className="feed-label num">{ballLabel(ball)}</span>
         <BallToken ball={ball} />
         <div className="feed-body">
           <p className="feed-matchup">
             {ball.bowler} to {ball.batter}
-            <span className="visually-hidden">: {ball.runs} runs{ball.isWicket ? ', wicket' : ''}.</span>
+            <span className="visually-hidden">
+              : {ball.runs} runs{ball.isWicket ? ', wicket' : ''}.
+            </span>
           </p>
           {ball.commentary ? (
             <p className="feed-text">
               {ball.commentary}
-              {ball.commentarySource === 'ai' && <span className="badge badge-ai" title="AI commentary">AI</span>}
+              {ball.commentarySource === 'ai' && (
+                <span className="badge badge-ai" title="AI commentary">
+                  AI
+                </span>
+              )}
             </p>
           ) : (
             <p className="feed-text feed-pending">

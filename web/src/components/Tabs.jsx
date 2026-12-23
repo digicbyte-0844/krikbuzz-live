@@ -3,6 +3,7 @@
  * between tabs, only the active tab is in the tab order, panels are labelled.
  */
 import { useRef } from 'react';
+import { Icon } from './Icon.jsx';
 
 export function TabList({ tabs, active, onChange, label }) {
   const refs = useRef([]);
@@ -21,25 +22,31 @@ export function TabList({ tabs, active, onChange, label }) {
   }
 
   return (
-    <div role="tablist" aria-label={label} className="tablist" onKeyDown={onKeyDown}>
-      {tabs.map((t, i) => (
-        <button
-          key={t.id}
-          ref={(el) => (refs.current[i] = el)}
-          role="tab"
-          type="button"
-          id={`tab-${t.id}`}
-          aria-selected={active === t.id}
-          aria-controls={`panel-${t.id}`}
-          tabIndex={active === t.id ? 0 : -1}
-          className="tab"
-          onClick={() => onChange(t.id)}
-        >
-          <span className="tab-icon" aria-hidden="true">{t.icon}</span>
-          <span className="tab-label">{t.label}</span>
-          {t.badge ? <span className="tab-badge" aria-label={`${t.badge} new`}>{t.badge}</span> : null}
-        </button>
-      ))}
+    <div className="tabbar">
+      <div role="tablist" aria-label={label} className="tablist" onKeyDown={onKeyDown}>
+        {tabs.map((t, i) => (
+          <button
+            key={t.id}
+            ref={(el) => (refs.current[i] = el)}
+            role="tab"
+            type="button"
+            id={`tab-${t.id}`}
+            aria-selected={active === t.id}
+            aria-controls={`panel-${t.id}`}
+            tabIndex={active === t.id ? 0 : -1}
+            className="tab"
+            onClick={() => onChange(t.id)}
+          >
+            <Icon name={t.id} />
+            <span className="tab-label">{t.label}</span>
+            {t.badge ? (
+              <span className="tab-badge" aria-label={`${t.badge} new`}>
+                {t.badge}
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

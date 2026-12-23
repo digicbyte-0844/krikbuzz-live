@@ -9,7 +9,7 @@ A real-time cricket match centre that a fan keeps open through a match: the live
 | Frontend | React 19 + Vite, mobile-first PWA (offline scorecard, wicket push, voice Ask) |
 | Backend | Node.js 22, Express 5, `ws` WebSockets |
 | Data | PostgreSQL (PGlite, i.e. Postgres in WASM, for local dev and tests), optional Redis pub/sub |
-| AI | Any OpenAI-compatible LLM (default: Groq `llama-3.1-8b-instant`) with a number-grounding guardrail |
+| AI | Any OpenAI-compatible LLM (default: Groq `gpt-oss-20b`, then `gpt-oss-120b`, then an optional second provider) with a number-grounding guardrail |
 
 ---
 
@@ -22,7 +22,7 @@ A real-time cricket match centre that a fan keeps open through a match: the live
 | M3 | WebSocket fan-out under 1 s; reconnect with `since` gets every missed ball in order before live ones | ✅ | `realtime/hub.js`, `web/src/hooks/useMatch.js` |
 | M4 | Predict next over (0-5 / 6-10 / 11+), locked at over start, one per fan per over, scored 10/3, live leaderboard | ✅ | `services/predictions.js` |
 | M5 | Realtime chat, 5 msgs / 10 s rate limit (429), AI moderation (422) | ✅ | `routes/matches.js`, `ai/moderation.js` |
-| M6a | One line of AI commentary per ball from ball data only, never blocking the feed | ✅ | `ai/commentary.js` |
+| M6a | One line of AI commentary per ball from ball data only, never blocking the feed | ✅ (needs an LLM key; see [how it fits a free quota](#ai-commentary-on-a-free-quota)) | `ai/commentary.js`, `ai/lineBank.js` |
 | M6b | Ask the match: grounded answers, never invents numbers, refuses otherwise | ✅ | `ai/ask.js`, `ai/facts.js`, `ai/grounding.js` |
 | M7 | Responsive mobile UI; loading, empty and error states; keyboard + screen reader basics | ✅ | `web/src/` |
 | G1 | WebSocket hub across 2 instances with Redis pub/sub | ✅ | `realtime/bus.js`, `docker-compose.yml` |
@@ -31,7 +31,7 @@ A real-time cricket match centre that a fan keeps open through a match: the live
 | Bonus | PWA that works offline for the scorecard | ✅ | `web/public/sw.js`, `useMatch.js` snapshot |
 | Bonus | Voice "Ask the match" (speech in, optional speech out) | ✅ (Chrome/Edge/Safari) | `web/src/components/Ask.jsx` |
 
-Engineering: 45 automated tests (unit + contract + realtime), a 50-client WebSocket load-test script, GitHub Actions CI, Dockerfile, a 2-instance compose file.
+Engineering: 52 automated tests (unit + contract + realtime), a 50-client WebSocket load-test script, GitHub Actions CI, Dockerfile, a 2-instance compose file.
 
 ---
 
@@ -65,6 +65,15 @@ npm run dev:web      # http://localhost:5173 (proxies /api and /ws to :8080)
 
 To enable real LLM output, copy `.env.example` to `.env` and set `LLM_API_KEY` (a free key from console.groq.com works).
 
+### AI commentary on a free quota
+
+The demo bowls about 34,500 balls a day and a free LLM key allows a few hundred calls, so one call per ball is impossible. Instead:
+
+- One call writes about ten short lines for one kind of ball (dot, single, four, six, wide...). The lines hold placeholders for the batter and bowler, never numbers. The server fills in the names from the ball itself.
+- A wicket while someone is watching gets its own live LLM line.
+- Lines are rewritten every 12 hours, and only if the match is being watched.
+- With no key, or if the quota runs out, a template line is used. The feed never waits.
+
 ### Environment variables
 
 See [`.env.example`](.env.example) for the full list. The important ones:
@@ -77,7 +86,9 @@ See [`.env.example`](.env.example) for the full list. The important ones:
 | `RUN_SIMULATOR` | `true` | Set `true` on exactly one instance |
 | `BALL_INTERVAL_MS` | `2500` | Ball every 2.5 s (capped at 3 s) |
 | `OVERS_PER_INNINGS` | `5` | Short games so the demo loops through innings, results and summaries quickly |
-| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | Groq | Any OpenAI-compatible endpoint |
+| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | Groq | Any OpenAI-compatible endpoint; `LLM_MODEL` is a comma-separated list tried in order |
+| `LLM_FALLBACK_API_KEY` | empty | Optional second provider (Google AI Studio by default) |
+| `LLM_DAILY_CALLS` | `200` | Daily cap on LLM calls, shared out between the features |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | empty | Wicket push notifications (`npx web-push generate-vapid-keys`) |
 
 ---
@@ -137,7 +148,7 @@ npx wscat -c "ws://localhost:8080/ws?matchId=demo&since=0"
 ## Tests
 
 ```bash
-npm test            # 45 tests: unit, API contract, realtime (in-memory Postgres, ~5 s)
+npm test            # 52 tests: unit, API contract, realtime (in-memory Postgres, ~5 s)
 npm run loadtest    # 50 WebSocket clients against localhost:8080 for 30 s
 node server/scripts/ws-load-test.js https://129-203-85-164.sslip.io 50 30   # against the deployed app
 ```
@@ -147,6 +158,7 @@ node server/scripts/ws-load-test.js https://129-203-85-164.sslip.io 50 30   # ag
 | `cricket.test.js` | Buckets, 10/3/0 points, legal-ball overs, run rate, over locking, wides vs no-balls in the scorecard |
 | `engine.test.js` | 6 legal balls per over, running score equals rebuilt scorecard, innings/game endings, bowler rotation |
 | `ai.test.js` | Grounding rejects invented numbers, moderation (leetspeak, Hindi abuse, threats), grounded rule answers, commentary fallback, G2 summary |
+| `llm.test.js` | Model and provider fallback, daily caps, reusable commentary lines: placeholders only, filled from the ball |
 | `push.test.js` | Wicket alerts accept real browser push services only |
 | `api.test.js` | Every contract endpoint, 401 vs 403, concurrent duplicate predictions (exactly one 201), lock at over start, scoring + leaderboard, chat 422/429, Ask grounding and refusals, WebSocket replay during live play, **50 clients < 1 s** |
 
@@ -204,7 +216,7 @@ krikbuzz-live/
 │   │   ├── realtime/          # event bus (local/Redis) + WebSocket hub
 │   │   ├── simulator/         # pure engine + transactional runner
 │   │   ├── services/          # balls, matches, predictions, chat, users
-│   │   ├── ai/                # llm, grounding, commentary, ask, moderation, summary
+│   │   ├── ai/                # llm, grounding, commentary, lineBank, ask, moderation, summary
 │   │   ├── routes/            # HTTP contract
 │   │   └── db/schema.sql
 │   ├── test/                  # node:test suites
@@ -229,13 +241,15 @@ krikbuzz-live/
 | 21 Dec | Claude Code (Claude Opus 5.5) | Initial scaffold of the server, simulator, realtime hub, AI layer, React UI, tests and docs from my problem statement | Ran all 42 tests, ran the app locally, tested sign-in, prediction scoring, chat moderation and Ask in the browser |
 | 23 Dec | Claude Code (Claude Opus 5.6) | Oracle server deployment (`docker-compose.prod.yml`, `deploy/`), rate-limit and innings-mapping fixes | Ran the two-server stack in Docker: 50-client load test, 29 contract checks, restart and backup restore |
 | 23 Dec | Claude Code (Claude Opus 5.6) | Restricted push subscriptions to browser push services (SSRF), added a rate limit and timeout | 2 new tests; subscribed in Edge on the live site and received a real wicket alert |
+| 23 Dec | Claude Code (Claude Opus 5.6) | Made the AI fit a free quota: reusable commentary lines, daily caps, fallback models | 8 new tests with a fake LLM |
+| 23 Dec | Claude Code (Claude Opus 5.6) | Redesigned the whole interface for phone and desktop (two designs compared), added the run chart | axe accessibility check on 5 screens × 4 widths × light and dark, tab arrow keys, screenshots |
 | _next_ | | | |
 
 Runtime AI inside the product:
 
 | Feature | Model | Guardrail |
 |---|---|---|
-| Ball commentary | `LLM_MODEL` (default Groq Llama 3.1 8B) | Sees one ball's data only; output discarded if it contains a number not in that data; template fallback |
+| Ball commentary | `LLM_MODEL` (default Groq gpt-oss-20b) | Reusable lines may not contain numbers or names, only placeholders filled from the ball; live wicket lines pass the number check; template fallback |
 | Ask the match | same | Facts-only prompt, `NOT_IN_DATA` escape, number grounding check, deterministic rule fallback, explicit refusals |
 | Chat moderation | same | Keyword layer first; LLM verdict as JSON; fails open to the keyword verdict |
 | Innings summary (G2) | same | Highlights chosen deterministically; LLM may only reword; grounding check |

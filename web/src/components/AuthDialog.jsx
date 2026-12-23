@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth.jsx';
+import { Icon } from './Icon.jsx';
 import { InlineError } from './States.jsx';
 
 const DEMO = {
@@ -76,7 +77,7 @@ export function AuthDialog() {
         <div className="dialog-head">
           <h2 id="auth-title">{mode === 'login' ? 'Welcome back' : 'Join the stands'}</h2>
           <button type="button" className="btn btn-ghost btn-icon" onClick={closeDialog} aria-label="Close">
-            ✕
+            <Icon name="close" />
           </button>
         </div>
 

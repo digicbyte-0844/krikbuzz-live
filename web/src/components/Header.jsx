@@ -23,31 +23,33 @@ export function Header({ connection, stale }) {
   const { user, logout, openDialog } = useAuth();
   return (
     <header className="app-header">
-      <div className="brand">
-        <img src="/icon.svg" alt="" width="28" height="28" />
-        <span className="brand-name">
-          Krikbuzz <span className="brand-accent">Live</span>
-        </span>
-      </div>
-      <div className="header-actions">
-        <ConnectionPill connection={connection} stale={stale} />
-        <PushToggle />
-        {user ? (
-          <div className="user-chip">
-            <span className="avatar" aria-hidden="true">{user.name.slice(0, 1).toUpperCase()}</span>
-            <span className="user-name">
-              {user.name}
-              {user.role === 'admin' && <span className="role-tag">admin</span>}
-            </span>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={logout}>
-              Sign out
+      <div className="wrap">
+        <div className="brand">
+          <img src="/icon.svg" alt="" width="32" height="32" />
+          Krikbuzz Live
+        </div>
+        <div className="header-actions">
+          <ConnectionPill connection={connection} stale={stale} />
+          <PushToggle />
+          {user ? (
+            <div className="user-chip">
+              <span className="avatar" aria-hidden="true">
+                {user.name.slice(0, 1).toUpperCase()}
+              </span>
+              <span className="user-name">
+                {user.name}
+                {user.role === 'admin' && <span className="role-tag">admin</span>}
+              </span>
+              <button type="button" className="btn" onClick={logout}>
+                Sign out
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="btn btn-primary" onClick={openDialog}>
+              Sign in
             </button>
-          </div>
-        ) : (
-          <button type="button" className="btn btn-primary btn-sm" onClick={openDialog}>
-            Sign in
-          </button>
-        )}
+          )}
+        </div>
       </div>
     </header>
   );

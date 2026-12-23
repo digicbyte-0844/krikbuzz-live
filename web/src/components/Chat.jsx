@@ -43,7 +43,7 @@ export function Chat({ messages }) {
       setText('');
       stickToBottom.current = true;
     } catch (err) {
-      if (err.status === 422) setError(`🚫 ${err.message}. Keep it friendly!`);
+      if (err.status === 422) setError(`${err.message}. Keep it friendly!`);
       else if (err.status === 429) {
         setCooldown(err.details?.retryAfterSeconds ?? 5);
         setError('You are sending messages too fast.');
@@ -57,7 +57,9 @@ export function Chat({ messages }) {
     <div className="chat">
       <div className="chat-list" ref={listRef} onScroll={onScroll} role="log" aria-label="Fan chat" aria-live="polite">
         {messages.length === 0 ? (
-          <EmptyState icon="💬" title="Quiet in the stands">Be the first to cheer!</EmptyState>
+          <EmptyState icon="chat" title="Quiet in the stands">
+            Be the first to cheer!
+          </EmptyState>
         ) : (
           <ul>
             {messages.map((m) => (
@@ -95,8 +97,10 @@ export function Chat({ messages }) {
             {cooldown > 0 ? `${cooldown}s` : 'Send'}
           </button>
           <p id="chat-help" className="chat-help">
-            <span>5 messages per 10s · AI moderated</span>
-            <span className="num">{text.length}/{MAX}</span>
+            <span>5 messages every 10 seconds. AI moderated.</span>
+            <span className="num">
+              {text.length}/{MAX}
+            </span>
           </p>
           <InlineError>{error}</InlineError>
         </form>

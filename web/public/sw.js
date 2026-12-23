@@ -7,7 +7,7 @@
  *   so an offline fan still sees the latest scorecard they loaded.
  * - Page navigations: network-first, falling back to the cached shell.
  */
-const VERSION = 'kb-v1';
+const VERSION = 'kb-v3';
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {

@@ -18,7 +18,7 @@ export function AdminBar() {
 
   return (
     <section className="admin-bar" aria-label="Admin simulator controls">
-      <span className="admin-title">🛠 Simulator</span>
+      <span className="admin-title">Simulator</span>
       <button type="button" className="btn btn-sm" onClick={() => send({ action: 'step' })}>
         Bowl a ball
       </button>
@@ -30,7 +30,11 @@ export function AdminBar() {
       </button>
       <label className="admin-speed">
         <span className="visually-hidden">Ball interval</span>
-        <select className="input input-sm" defaultValue="" onChange={(e) => e.target.value && send({ action: 'speed', intervalMs: Number(e.target.value) })}>
+        <select
+          className="input input-sm"
+          defaultValue=""
+          onChange={(e) => e.target.value && send({ action: 'speed', intervalMs: Number(e.target.value) })}
+        >
           <option value="" disabled>
             Speed
           </option>
@@ -41,7 +45,11 @@ export function AdminBar() {
       </label>
       {status && (
         <span className="muted small" role="status">
-          {status.forwarded ? 'Sent to simulator instance' : status.paused ? `Paused (auto-resumes)` : `Running · ${status.intervalMs}ms`}
+          {status.forwarded
+            ? 'Sent to simulator instance'
+            : status.paused
+              ? `Paused (auto-resumes)`
+              : `Running · ${status.intervalMs}ms`}
         </span>
       )}
       {error && (

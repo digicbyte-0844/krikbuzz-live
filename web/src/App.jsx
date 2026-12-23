@@ -11,6 +11,7 @@ import { Chat } from './components/Chat.jsx';
 import { Ask } from './components/Ask.jsx';
 import { AuthDialog } from './components/AuthDialog.jsx';
 import { AdminBar } from './components/AdminBar.jsx';
+import { LiveRail } from './components/LiveRail.jsx';
 import { Announcer } from './components/Announcer.jsx';
 import { TabList, TabPanel } from './components/Tabs.jsx';
 import { ErrorState, Skeleton } from './components/States.jsx';
@@ -37,11 +38,11 @@ export default function App() {
   }, [m.chat.length, tab]);
 
   const tabs = [
-    { id: 'live', label: 'Live', icon: '●' },
-    { id: 'scorecard', label: 'Scorecard', icon: '▦' },
-    { id: 'predict', label: 'Predict', icon: '🎯' },
-    { id: 'chat', label: 'Chat', icon: '💬', badge: unreadChat > 0 ? Math.min(unreadChat, 99) : 0 },
-    { id: 'ask', label: 'Ask', icon: '✦' },
+    { id: 'live', label: 'Live' },
+    { id: 'scorecard', label: 'Scorecard' },
+    { id: 'predict', label: 'Predict' },
+    { id: 'chat', label: 'Chat', badge: unreadChat > 0 ? Math.min(unreadChat, 99) : 0 },
+    { id: 'ask', label: 'Ask' },
   ];
 
   return (
@@ -56,30 +57,41 @@ export default function App() {
         </p>
       )}
 
-      <main id="main" className="layout">
+      <main id="main">
         {m.status === 'loading' && (
-          <div className="hero" aria-busy="true">
-            <span className="visually-hidden">Loading the match…</span>
-            <Skeleton lines={5} />
+          <div className="hero hero-loading" aria-busy="true">
+            <div className="wrap">
+              <span className="visually-hidden">Loading the match…</span>
+              <Skeleton lines={5} />
+            </div>
           </div>
         )}
         {m.status === 'error' && (
-          <ErrorState title="Couldn't load the match" message={m.error?.message} onRetry={m.retry} />
+          <div className="wrap content">
+            <ErrorState title="Couldn't load the match" message={m.error?.message} onRetry={m.retry} />
+          </div>
         )}
         {m.status === 'ready' && (
           <>
-            <aside className="layout-side">
-              <ScoreHero match={m.match} balls={m.balls} innings={innings} game={m.game} compact={tab !== 'live'} />
+            <TabList tabs={tabs} active={tab} onChange={setTab} label="Match centre" />
+            <ScoreHero match={m.match} balls={m.balls} innings={innings} game={m.game} compact={tab !== 'live'} />
+            <div className="wrap content">
               {user?.role === 'admin' && <AdminBar />}
-            </aside>
-
-            <div className="layout-main">
-              <TabList tabs={tabs} active={tab} onChange={setTab} label="Match centre" />
               <TabPanel id="live" active={tab}>
-                <BallFeed balls={m.balls} summaries={m.inningsSummaries} />
+                <div className="live-grid">
+                  <LiveRail
+                    innings={innings}
+                    balls={m.balls}
+                    match={m.match}
+                    nextPrediction={m.nextPrediction}
+                    leaderboard={m.leaderboard}
+                    onTab={setTab}
+                  />
+                  <BallFeed balls={m.balls} summaries={m.inningsSummaries} />
+                </div>
               </TabPanel>
               <TabPanel id="scorecard" active={tab}>
-                <Scorecard innings={innings} />
+                <Scorecard innings={innings} balls={m.balls} oversPerInnings={m.match.oversPerInnings} />
               </TabPanel>
               <TabPanel id="predict" active={tab}>
                 <Predict
