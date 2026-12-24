@@ -315,6 +315,26 @@ describe('realtime (M3)', () => {
     client.ws.close();
   });
 
+  test('a hidden tab does not count as watching, so it costs no AI calls', async () => {
+    const client = t.connect('matchId=demo');
+    await client.opened;
+    const { hub } = t.kb.ctx;
+    const pong = (n) => client.waitFor((m) => m.filter((x) => x.type === 'pong').length === n);
+    const say = (msg) => client.ws.send(JSON.stringify(msg));
+    say({ type: 'ping' });
+    await pong(1);
+    assert.deepEqual(hub.watchedMatches(), ['demo']);
+    say({ type: 'visibility', visible: false });
+    say({ type: 'ping' });
+    await pong(2);
+    assert.deepEqual(hub.watchedMatches(), []);
+    say({ type: 'visibility', visible: true });
+    say({ type: 'ping' });
+    await pong(3);
+    assert.deepEqual(hub.watchedMatches(), ['demo']);
+    client.ws.close();
+  });
+
   test('unknown match is refused at the WebSocket handshake', async () => {
     const client = t.connect('matchId=nope');
     await assert.rejects(client.opened);

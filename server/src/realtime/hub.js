@@ -98,6 +98,7 @@ export function createHub({ server, balls, matches }) {
   async function onConnection(ws, matchId, since) {
     ws.matchId = matchId;
     ws.isAlive = true;
+    ws.watching = true; // until the client says its tab is hidden
     ws.lastBallSeq = since; // null = live only, no replay
     ws.queue = since === null ? null : [];
 
@@ -107,6 +108,7 @@ export function createHub({ server, balls, matches }) {
     ws.on('message', (raw) => {
       try {
         const msg = JSON.parse(raw.toString());
+        if (msg?.type === 'visibility') ws.watching = msg.visible !== false;
         if (msg?.type === 'ping') sendRaw(ws, JSON.stringify({ type: 'pong', t: Date.now() }));
       } catch {
         /* ignore malformed client messages */
@@ -172,6 +174,11 @@ export function createHub({ server, balls, matches }) {
           deliver(ws, msg, data);
         }
       }
+    },
+
+    /** Matches that somebody is really looking at, not just a forgotten tab. */
+    watchedMatches() {
+      return [...rooms].filter(([, room]) => [...room].some((ws) => ws.watching)).map(([id]) => id);
     },
 
     stats() {

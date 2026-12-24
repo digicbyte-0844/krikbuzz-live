@@ -4,6 +4,18 @@ A real-time cricket match centre that a fan keeps open through a match: the live
 
 **Live demo:** https://129-203-85-164.sslip.io · **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
+![Live view on a desktop](docs/desktop.png)
+
+![Live, Scorecard, Predict and Ask on a phone](docs/phone.png)
+
+**Two-minute tour**
+
+1. Open the live demo. A ball is bowled every 2.5 seconds, all day; the match is simulated.
+2. Tap **Sign in**, then **Fan**, and predict the next over. It is scored when the over ends.
+3. In **Ask**, try "Who is the top scorer?", then "Who won the 2011 World Cup?" to see it refuse.
+4. Turn off your connection for 20 seconds and turn it on again: the missed balls fill in, in order.
+5. Sign in as **Admin** in a second window: the simulator controls change the match for everyone.
+
 | | |
 |---|---|
 | Frontend | React 19 + Vite, mobile-first PWA (offline scorecard, wicket push, voice Ask) |
@@ -31,7 +43,7 @@ A real-time cricket match centre that a fan keeps open through a match: the live
 | Bonus | PWA that works offline for the scorecard | ✅ | `web/public/sw.js`, `useMatch.js` snapshot |
 | Bonus | Voice "Ask the match" (speech in, optional speech out) | ✅ (Chrome/Edge/Safari) | `web/src/components/Ask.jsx` |
 
-Engineering: 63 automated tests (unit + contract + realtime), a 50-client WebSocket load-test script, GitHub Actions CI, Dockerfile, a 2-instance compose file.
+Engineering: 65 automated tests (unit + contract + realtime), a 50-client WebSocket load-test script, GitHub Actions CI, Dockerfile, a 2-instance compose file.
 
 ---
 
@@ -69,7 +81,7 @@ To enable real LLM output, copy `.env.example` to `.env` and set `LLM_API_KEY` (
 
 The demo bowls about 34,500 balls a day and a free LLM key allows a few hundred calls, so one call per ball is impossible. Instead:
 
-- One call writes about ten short lines for one kind of ball (dot, single, four, six, wide...). The lines hold placeholders for the batter and bowler, never numbers. The server fills in the names from the ball itself.
+- Two calls write about ten short lines for each kind of ball (dot, single, four, six, wide...). The lines hold placeholders for the batter and bowler, never numbers. The server fills in the names from the ball itself.
 - A wicket while someone is watching gets its own live LLM line.
 - Lines are rewritten every 12 hours, and only if the match is being watched.
 - With no key, or if the quota runs out, a template line is used. The feed never waits.
@@ -137,7 +149,7 @@ Server → client messages:
 | `innings_summary` | An innings ended (G2) | `headline`, `highlights[3]`, `source` |
 | `chat` | A message passed moderation | `message` |
 
-Without `since` the client gets live events only; with `since=0` it gets the latest 500 balls first. The client may send `{"type":"ping"}` and receives a `pong`.
+Without `since` the client gets live events only; with `since=0` it gets the latest 500 balls first. The client may send `{"type":"ping"}` and receives a `pong`. It may also send `{"type":"visibility","visible":false}` when its tab is hidden: the feed goes on, but no AI calls are spent on it.
 
 ```bash
 # Try it
@@ -151,7 +163,7 @@ npx wscat -c "ws://localhost:8080/ws?matchId=demo&since=0"
 ## Tests
 
 ```bash
-npm test            # 63 tests: unit, API contract, realtime (in-memory Postgres, ~20 s)
+npm test            # 65 tests: unit, API contract, realtime (in-memory Postgres, ~20 s)
 npm run loadtest    # 50 WebSocket clients against localhost:8080 for 30 s
 node server/scripts/ws-load-test.js https://129-203-85-164.sslip.io 50 30   # against the deployed app
 ```

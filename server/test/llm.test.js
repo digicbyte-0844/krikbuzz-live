@@ -60,12 +60,20 @@ test('llm: writing tasks try the writer model first, others keep the order', asy
 test('llm: the daily cap of one purpose does not use up another', async () => {
   reply = () => ({ status: 200, text: 'ok' });
   const limiter = createMemoryLimiter();
-  const llm = createLlm({ routes: routes(), dailyCalls: 20 }, limiter); // moderation 7, ask 8
+  const llm = createLlm({ routes: routes(), dailyCalls: 20 }, limiter); // moderation 6, ask 7
   const moderation = [];
   for (let i = 0; i < 9; i += 1) moderation.push(await ask(llm, 'moderation'));
-  assert.equal(moderation.filter(Boolean).length, 7);
+  assert.equal(moderation.filter(Boolean).length, 6);
   assert.equal(await ask(llm, 'ask'), 'ok');
   limiter.close();
+});
+
+test('llm: calls the match triggers itself are spread over the hours', async () => {
+  reply = () => ({ status: 200, text: 'ok' });
+  const llm = createLlm({ routes: routes(), dailyCalls: 100 }, createMemoryLimiter());
+  const used = { summary: 0, ask: 0 };
+  for (const purpose of Object.keys(used)) for (let i = 0; i < 20; i += 1) if (await ask(llm, purpose)) used[purpose] += 1;
+  assert.deepEqual(used, { summary: 3, ask: 20 }); // 15 summaries a day, a fifth of them per hour
 });
 
 test('config: main models first, then the backup provider; no key means no AI', () => {
@@ -77,6 +85,7 @@ test('config: main models first, then the backup provider; no key means no AI', 
 
 test('isSafeLine rejects anything one ball cannot prove', () => {
   assert.equal(isSafeLine('six', '{batter} launches {bowler} into the crowd for six!'), true);
+  assert.equal(isSafeLine('stumped', '{batter} is lured down the track by {bowler} and stumped!'), true);
   assert.equal(isSafeLine('dot', 'Tidy from {bowler}, nothing on offer there.'), true);
   for (const [kind, line] of [
     ['six', '{batter} hits 6 off {bowler}, what a strike!'],
@@ -92,6 +101,11 @@ test('isSafeLine rejects anything one ball cannot prove', () => {
     ['caught', '{bowler} pulls off a catch and {batter} exits!'],
     ['stumped', '{batter} is stumped, a smart catch there.'],
     ['one', '{batter} glances {bowler} away and takes a single.'],
+    ['dot', '{bowler} bowls a dead ball to {batter}.'],
+    ['four', '{batter} clears the ropes with a confident hit.'],
+    ['stumped', '{batter} steps out and {bowler} removes the bails swiftly.'],
+    ['bowled', '{bowler} whacks it cleanly and the bails tumble for {batter}.'],
+    ['two', '{batter} snatches two and the pressure builds.'],
     ['run_out', '{bowler} celebrates as {batter} is run out!'],
   ]) assert.equal(isSafeLine(kind, line), false, line);
 });
@@ -110,7 +124,7 @@ test('kindOf maps balls to line kinds and leaves odd ones to the template', () =
   assert.equal(kindOf(ball({ extraType: 'noball', batRuns: 4 })), null);
 });
 
-test('line bank: one call covers many balls, unsafe lines are dropped, a restart costs nothing', async () => {
+test('line bank: two calls cover many balls, unsafe lines are dropped, a restart costs nothing', async () => {
   const db = await createDb(loadConfig({ NODE_ENV: 'test', DATABASE_URL: '', PGLITE_DIR: '' }));
   try {
     const text = JSON.stringify({
@@ -134,12 +148,12 @@ test('line bank: one call covers many balls, unsafe lines are dropped, a restart
     assert.equal(await bank.lineFor(ball({ batRuns: 6 })), null, 'too few safe lines for a six');
 
     await bank.maybeRefresh(true);
-    assert.equal(calls.length, 1, 'fresh lines are not requested again');
+    assert.equal(calls.length, 2, 'fresh lines are not requested again');
 
     const restarted = createLineBank({ db, llm });
     await restarted.maybeRefresh(true); // the commentator asks for this before the first line
     assert.ok(await restarted.lineFor(ball()));
-    assert.equal(calls.length, 1, 'lines are loaded from the database');
+    assert.equal(calls.length, 2, 'lines are loaded from the database');
   } finally {
     await db.close();
   }

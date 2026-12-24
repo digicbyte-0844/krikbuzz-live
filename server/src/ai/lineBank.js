@@ -54,7 +54,7 @@ const NUMBER_WORDS =
 const OWN_WORDS = { one: ['one', 'single'], two: ['two', 'couple', 'pair', 'double', 'brace'], four: ['four'], six: ['six'] };
 // Claims about history or the match situation: one ball cannot prove them.
 const HISTORY =
-  /\b(first|(?<!for the )second|third|fourth|fifth|last|final|another|again|back-to-back|consecutive|in a row|hat-?trick|milestone|maiden|partnership|target|chase|win|wins|winning|match|innings|season|career|record|yet|still|finally|early|late)\b/i;
+  /\b(first|(?<!for the )second|third|fourth|fifth|last|final|another|again|back-to-back|consecutive|in a row|hat-?trick|milestone|maiden|partnership|target|chase|win|wins|winning|match|innings|season|career|record|yet|still|finally|early|late|pressure|momentum|run (?:count|rate)|flow|resets?|relax(?:es|ed)?)\b/i;
 // Fielding positions and people: not in the ball data.
 const FIELD =
   /\b(mid-?wicket|covers?|extra cover|slips?|gully|point|long-?on|long-?off|mid-?on|mid-?off|third man|fine leg|square leg|keeper|fielder|captain|umpire|deep|cow corner)\b/i;
@@ -68,9 +68,19 @@ const CATCHER = /\b(?:caught|taken|held|catch|snapped up|grabbed|stumped) by\b/i
 // Nor may the bowler be said to have taken it.
 const BOWLER_CATCH = /\b(?:grabs?|claims?|secures?|takes?|pulls? off|holds?|completes?|makes?)\b[^.!]*\bcatch\b|\bcatches\b/i;
 
+// A ball that clears the rope is a six, so a four may not say so.
+const OVER_THE_ROPE = /\b(clears?|cleared|over the|launch(?:es|ed)?|into the (?:crowd|stands?)|skyward|high|soar\w*|sail\w*)\b/i;
+
+// The keeper removes the bails; the bowler only draws the batter out.
+const BOWLER_STUMPS = /(?<!\bby )\{bowler\}[^.!?]*\b(stump\w*|bails?|dismiss\w*)/i;
+
 /** Does a line about this kind of ball claim something the ball data does not say? */
 function inventsDetail(kind, text) {
   if (DETAIL.test(text) || FIELD.test(text) || CATCHER.test(text)) return true;
+  if (/\b(dead ball|free hit|empty|blank|spell)\b/i.test(text)) return true; // wrong in cricket, or odd English
+  if (kind === 'four' && OVER_THE_ROPE.test(text)) return true;
+  if (kind === 'stumped' && BOWLER_STUMPS.test(text)) return true;
+  if (kind === 'bowled' && /\{bowler\} (?:whacks|cracks|smashes|hits it)\b/i.test(text)) return true; // batting words
   if (kind === 'caught' && BOWLER_CATCH.test(text)) return true;
   if (kind !== 'bowled' && kind !== 'stumped' && /\b(stumps?|bails?|timber|castled)\b/i.test(text)) return true;
   if (kind !== 'caught' && /\b(caught|catch|catches)\b/i.test(text)) return true;
@@ -102,6 +112,9 @@ Rules for every line:
 - You know only the result given for that key. Never add how it happened: no shot names, no direction or length, no edges, gloves, pads, fielders or fielding positions.
 - Say nothing about the score, earlier balls or the match situation.
 - A catch: never say who took it. Lbw: the ball does not hit the stumps. A run-out: do not mention {bowler}.
+- A four reaches the rope along the ground: it never clears it or lands in the crowd. A stumping is done by the keeper, never by {bowler}.
+- It must sound right to a cricket fan. Avoid odd phrases such as "gets nothing from the delivery", "is left empty" or "cannot break through".
+- Do not start more than three lines of a list with the same word.
 - No quotation marks, hashtags or emojis.
 - Complete, spoken sentences. Never a clipped tail such as "a single secured" or "six confirmed".
 Examples of the style (write new ones, do not copy):
@@ -151,14 +164,25 @@ export function createLineBank({ db, llm }) {
     return loaded;
   }
 
-  /** Ask the model for a fresh set and keep only the safe lines. */
+  /**
+   * Ask the model for a fresh set and keep only the safe lines. Half the kinds
+   * per call: asked for all of them at once, the model often returns broken JSON.
+   */
   async function refresh() {
+    const kinds = Object.keys(KINDS);
+    const half = Math.ceil(kinds.length / 2);
+    if (!(await refreshKinds(kinds.slice(0, half)))) return false; // the AI is down: save the second call
+    await refreshKinds(kinds.slice(half));
+    return true;
+  }
+
+  async function refreshKinds(kinds) {
     const raw = await llm.complete({
       purpose: 'lines',
       writer: true,
       system: SYSTEM_PROMPT,
-      user: JSON.stringify(KINDS),
-      maxTokens: 3500,
+      user: JSON.stringify(Object.fromEntries(kinds.map((k) => [k, KINDS[k]]))),
+      maxTokens: 2300,
       temperature: 0.9,
       json: true,
       timeout: 30_000,
@@ -166,11 +190,11 @@ export function createLineBank({ db, llm }) {
     if (!raw) return false;
     let parsed;
     try {
-      parsed = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+      parsed = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1).replaceAll('\u2011', '-'));
     } catch {
       return false;
     }
-    const fresh = Object.keys(KINDS)
+    const fresh = kinds
       .map((kind) => [kind, [...new Set([parsed[kind] ?? []].flat(3).filter((l) => isSafeLine(kind, l)))]])
       .filter(([, list]) => list.length >= MIN_LINES);
     if (!fresh.length) return false;

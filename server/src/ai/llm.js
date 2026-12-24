@@ -8,6 +8,7 @@
  *
  * - Daily caps per purpose, shared by all instances, so busy chat moderation
  *   cannot use up the calls that "Ask the match" needs.
+ *   Calls the match triggers by itself are also spread over the hours.
  * - A list of routes (provider + model), tried in order. Quotas are often per
  *   model, so the next route can still answer when the first one is used up.
  *   Commentary asks for `writer`, the model that writes best, to go first.
@@ -15,10 +16,14 @@
  */
 import { log } from '../logger.js';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
 /** How the daily call allowance is shared out. */
-const SHARES = { ask: 0.4, moderation: 0.35, summary: 0.1, commentary: 0.1, lines: 0.05 };
+const SHARES = { ask: 0.35, moderation: 0.3, summary: 0.15, commentary: 0.15, lines: 0.05 };
+
+/** The match itself triggers these all day, so one long visit may not use up the day. */
+const PACED = new Set(['summary', 'commentary']);
 
 /** Models that think before answering need room for it, and should think little. */
 const isReasoningModel = (model) => /gpt-oss|gemini/i.test(model);
@@ -31,6 +36,7 @@ export function createLlm({ routes = [], writerModel = '', timeoutMs = 4000, dai
     if (!limiter) return true;
     const cap = Math.max(1, Math.floor(dailyCalls * (SHARES[purpose] ?? 0.05)));
     try {
+      if (PACED.has(purpose) && !(await limiter.hit(`llm:${purpose}:hour`, Math.ceil(cap / 5), HOUR_MS)).allowed) return false;
       return (await limiter.hit(`llm:${purpose}`, cap, DAY_MS)).allowed;
     } catch {
       return false; // cannot count the call, so do not spend it

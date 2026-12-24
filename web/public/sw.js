@@ -7,8 +7,8 @@
  *   so an offline fan still sees the latest scorecard they loaded.
  * - Page navigations: network-first, falling back to the cached shell.
  */
-const VERSION = 'kb-v3';
-const SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
+const VERSION = 'kb-v4';
+const SHELL = ['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -71,8 +71,7 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(data.title, {
       body: data.body,
       tag: data.tag,
-      icon: '/icon.svg',
-      badge: '/icon.svg',
+      icon: '/icon-192.png', // Android does not draw SVG icons here
       renotify: true,
       data: { url: data.url ?? '/' },
     }),

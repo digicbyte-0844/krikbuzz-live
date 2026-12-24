@@ -1,6 +1,7 @@
 # Caddy gets and renews the HTTPS certificate for {$DOMAIN} by itself and
 # forwards WebSocket upgrades without extra settings.
 {$DOMAIN} {
+	encode zstd gzip
 	reverse_proxy app1:8080 app2:8080 {
 		lb_policy round_robin
 		# If one instance restarts, retry the request on the other one.

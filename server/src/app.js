@@ -124,7 +124,16 @@ export async function createServer(config) {
 
   // Serve the built web app (single deploy: API + WebSocket + UI on one origin).
   if (existsSync(WEB_DIST)) {
-    app.use(express.static(WEB_DIST, { index: false, maxAge: '1h' }));
+    app.use(
+      express.static(WEB_DIST, {
+        index: false,
+        maxAge: '1h',
+        // Built files have a hash in their name, so they never change.
+        setHeaders: (res, file) => {
+          if (file.includes(`${path.sep}assets${path.sep}`)) res.set('Cache-Control', 'public, max-age=31536000, immutable');
+        },
+      }),
+    );
     app.use((req, res, next) => {
       if (!['GET', 'HEAD'].includes(req.method) || req.path.startsWith('/api') || req.path === '/ws') return next();
       const known = PAGES.has(req.path.replace(/(.)\/$/, '$1'));
@@ -147,7 +156,7 @@ export async function createServer(config) {
 
   // Tell every instance that this one has fans, so AI calls are worth making.
   const presence = setInterval(() => {
-    for (const matchId of Object.keys(hub.stats().perMatch)) bus.markWatched(matchId).catch(() => {});
+    for (const matchId of hub.watchedMatches()) bus.markWatched(matchId).catch(() => {});
   }, 5_000);
   presence.unref();
 

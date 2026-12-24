@@ -17,6 +17,11 @@ import { api, MATCH_ID, wsUrl } from '../lib/api.js';
 
 const SNAPSHOT_KEY = `kb.snapshot.${MATCH_ID}`;
 const MAX_CHAT = 100;
+/** Tell the server if this tab is hidden, so AI calls are not spent on it. */
+function sendVisibility(ws) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'visibility', visible: document.visibilityState === 'visible' }));
+}
+
 const LONG_ABSENCE_MS = 2 * 60_000;
 
 const initial = {
@@ -183,6 +188,7 @@ export function useMatch() {
     wsRef.current = ws;
     dispatch({ type: 'connection', connection: retryRef.current ? 'reconnecting' : 'connecting' });
 
+    ws.onopen = () => sendVisibility(ws);
     ws.onmessage = (event) => {
       lastHeardRef.current = Date.now();
       let msg;
@@ -243,7 +249,10 @@ export function useMatch() {
       }
     };
     const onOffline = () => dispatch({ type: 'connection', connection: 'offline' });
-    const onVisible = () => document.visibilityState === 'visible' && reconnectNow();
+    const onVisible = () => {
+      sendVisibility(wsRef.current);
+      if (document.visibilityState === 'visible') reconnectNow();
+    };
     window.addEventListener('online', reconnectNow);
     window.addEventListener('offline', onOffline);
     document.addEventListener('visibilitychange', onVisible);
