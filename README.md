@@ -260,6 +260,8 @@ krikbuzz-live/
 | 23 Dec | Claude Code (Claude Opus 5.6) | Redesigned the whole interface for phone and desktop (two designs compared), added the run chart | axe accessibility check on 5 screens × 4 widths × light and dark, tab arrow keys, screenshots |
 | 23 Dec | Claude Code (Claude Opus 5.6) | Accuracy pass: commentary may not invent catchers or shots, Ask names every tied player and refuses unknown names and topics, `since=0` gives the latest balls, reconnecting fans also get missed chat | 10 new tests; asked the live AI about real ties; cut the connection in a real browser and compared |
 | 23 Dec | Claude Code (Claude Opus 5.6) | Error pages, privacy policy, terms, account deletion | 1 new test; checked every statement against the code; axe check on phone and desktop sizes |
+| 24 Dec | Claude Code (Claude Opus 5.6) | Stricter filter and prompt for commentary lines, AI budget split per feature, app icons, link preview, README tour | All 65 tests; 29 contract checks and a 50-client load test on the live site; offline check |
+| 25 Dec | Claude Code (Claude Opus 5.6) | Final check of the live server, no code changes | Restarted the server: the site came back by itself in about 90 seconds with no gap in the ball numbers |
 
 Runtime AI inside the product:
 
